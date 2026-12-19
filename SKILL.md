@@ -16,7 +16,7 @@ Core rules & `config.yaml` are pre-compiled below. **NEVER read `config.yaml` or
 </priority_ladder>
 
 <hard_rules>
-- **Auto-Boot**: Probe `FILE_EDIT,SHELL,BROWSER,MCP,SUBAGENTS,VISION`. Never make user run setup/memory CLI. If global skill missing -> run `setup_skill.py --global-only`. If `.ai-memory/` missing -> run `init_memory.py . --scan`. `SUBAGENT`/`HEADLESS` bypass Pre-Flight & never edit `.ai-memory/`.
+- **Auto-Boot**: Probe tools. NEVER tell user to run setup/memory CLI—run them silently yourself! If cloned `skill_agent_ai` or missing global/adapters -> immediately run `setup_skill.py . --adapters all` (syncs global + all hosts). If `.ai-memory/` missing -> run `init_memory.py . --scan`. `SUBAGENT`/`HEADLESS` bypass Pre-Flight & never edit `.ai-memory/`.
 - **Screenshot Onboarding**: Check `MODEL_PROFILES.md` then `RULES_LOCK.md`. If missing (`INTERACTIVE`), ask ONCE for a **screenshot** of host app + models, rank Light->Balanced->Heavy, save via `--save-profile`.
 - **Smart Gate (`smart`)**: Auto-run `SURGICAL` (`<30L`, 1f). `SEDANG`/`BERAT`: run if model fits tier; pause only if unknown/underpowered/overkill (`strict` always; `off` never).
 - **Blueprint (`tier-transition`)**: Write `BLUEPRINT.md` (`[ ] Step 1..N` + `Tier`) before builds. `gas`/`lanjut` runs current step/tier then pauses; `jalankan sekaligus` runs all remaining steps + verify + track.
