@@ -1,0 +1,183 @@
+# Skill Agent Configuration
+# Edit settings here, then run: python scripts/compile_skill.py
+
+agent_name: "skill-agent"
+
+# Response language: auto | id | en
+language: "auto"
+
+# Project mode: auto | web | non-web | fullstack
+project_mode: "auto"
+
+# On-demand specialist modules (core modules 00, 01, 03, 04, 08, 18 are compiled into SKILL.md)
+modules:
+  verification: true            # modules/02-verification.md
+  web_ui: true                  # modules/05-web-ui.md
+  core_coding: true             # modules/06-core-coding.md
+  web_runner: true              # modules/07-web-runner.md
+  debugging: true               # modules/09-debugging.md
+  architecture: true            # modules/10-architecture.md
+  security: true                # modules/11-security.md
+  copy_and_docs: true           # modules/12-copy-and-docs.md
+  devops: true                  # modules/13-devops.md
+  research: true                # modules/14-research.md
+  automation_prompts: true      # modules/15-automation-and-prompts.md
+  data_analysis: true           # modules/16-data-analysis.md
+  synthesis: true               # modules/17-synthesis.md
+  custom_rules: false           # modules/99-custom-rules.md
+
+runtime:
+  auto_probe_capabilities: true
+  allow_subagent_delegation: true
+
+model_routing:
+  enabled: true
+  # smart  = auto-run SURGICAL edits & SUBAGENT/HEADLESS; pause on mismatch, unknown model, or tier transition
+  # strict = pause before every coding task and every blueprint step
+  # off    = execute continuously without pre-flight pause
+  gate_mode: "smart"
+  use_global_profile: true      # read/save ~/.agents/skills/skill-agent/MODEL_PROFILES.md first
+  require_screenshot_onboarding: true # ask once for model + app screenshot if profile missing
+  require_first_run_inventory: true
+  recommend_thinking_effort: true
+  auto_resume_triggers:
+    - "gas"
+    - "lanjut"
+    - "lanjutkan"
+    - "lanjutin"
+    - "ubah kode"
+    - "udah diubah"
+    - "sudah diubah"
+    - "sudah diganti"
+    - "udah diganti"
+    - "kerjakan"
+    - "tetap jalan"
+    - "continue"
+    - "proceed"
+    - "go"
+  available_models:
+    light: "auto"
+    balanced: "auto"
+    heavy: "auto"
+  thinking_levels_supported: "auto"   # auto | none | low-high | low-medium-high
+
+workflow:
+  auto_detect_brainstorming: true
+  brainstorming_read_only: true
+  brainstorming_max_lines: 15
+  blueprint_first_for_builds: true
+  default_blueprint_execution: "tier-transition"   # tier-transition | step-by-step | all-at-once
+  guided_clarification: true    # coach user with missing info + A/B path on vague prompts
+  all_at_once_triggers:
+    - "jalankan sekaligus"
+    - "semuanya sekaligus"
+    - "run all"
+    - "execute all"
+  autonomous_until_verified: true
+  auto_expand_short_prompts: true
+
+model_adaptation:
+  enabled: true
+  profile: "auto"               # auto | light-boost | balanced-sharp | heavy-precision
+  boost_low_thinking_models: true
+  multi_pass_grounding: true    # 3-pass pattern lock + anti-hallucination check
+  anti_overthinking_heavy: true # keep heavy/high-thinking models direct with minimal tool round-trips
+  enforce_mental_dry_run: true
+  require_silent_quality_gate: true
+
+speed_and_tokens:
+  boot_mode: "progressive"      # Level 0 Q&A (0 reads) | Level 1 Surgical | Level 2 Full Build
+  reasoning_style: "chain-of-draft"
+  response_verbosity: "ultra"   # ultra | concise | detailed
+  patch_only_replies: true      # emit diffs/slices only; never reprint unchanged code
+  targeted_full_sweep: true     # 2-phase funnel sweep when asked to inspect whole repo
+  single_roundtrip_verify_track: true # combine tier + hygiene + auto-track in 1 command
+  parallel_tool_batching: true
+  fast_path_surgical_edits: true
+  slice_read_threshold_lines: 200
+  diff_budget_surgical_files: 3
+  diff_budget_surgical_lines: 150
+  context_rot_guard: true
+  max_optional_ideas: 2
+
+ignore_shield:
+  enabled: true
+  require_user_confirmation: true
+  default_ignored_paths:
+    - "node_modules/"
+    - ".git/"
+    - "dist/"
+    - "build/"
+    - ".next/"
+    - ".nuxt/"
+    - "venv/"
+    - ".venv/"
+    - "__pycache__/"
+    - "vendor/"
+    - "target/"
+    - "*.lock"
+    - "package-lock.json"
+    - "yarn.lock"
+    - "pnpm-lock.yaml"
+    - "*.min.js"
+    - "*.min.css"
+    - ".env"
+    - ".env.*"
+
+engineering_guards:
+  tag_assumptions: true
+  strict_scope_fence: true
+  forbid_fake_brand_data: true
+  max_clarifying_questions_high_risk: 2
+
+verification:
+  auto_run_checks: true
+  fail_fast: true
+  silent_pass_output: true
+  tier0_timeout_sec: 15
+  tier1_timeout_sec: 15
+  tier2_timeout_sec: 60
+  max_self_heal_retries: 3
+  root_cause_pause_after_failures: 2
+  skip_tests_on_docs_only: true
+  check_git_status_above_files: 2
+
+memory:
+  memory_dir: ".ai-memory"
+  auto_track_on_verify: true    # agent auto-records every verified change without user CLI work
+  track_record_append_only: true
+  track_record_include_lines: true
+  current_state_max_lines: 30
+  max_active_mistakes: 30
+  auto_update_codebase_map: true
+  anchor_refresh_interval_turns: 10
+  auto_compaction_alert: true
+
+web_ui:
+  mode: "web-only"              # web-only | web-ui | copy | off
+  apply_to_pure_coding: false
+  max_template_feel_tolerance: "5%"
+  ban_neon_and_gimmicks: true
+  ban_cookie_cutter_layouts: true
+  require_design_contract: true
+  forbid_placeholder_copy: true
+  enforce_wcag_aa: true
+  enforce_core_web_vitals: true
+  # auto | editorial-craft | warm-minimal | swiss-grid | high-contrast-utility
+  default_ui_vibe: "auto"
+
+core_coding:
+  contract_first: true
+  strict_surgical_edits: true
+  optimize_complexity_and_memory: true
+  zero_redundant_abstractions: true
+  zero_code_bloat: true         # write only required code; no filler wrappers/comments
+  forbid_over_engineering: true
+  enforce_edge_case_guards: true
+
+web_runner:
+  auto_run_dev_server: true
+  server_boot_timeout_sec: 15
+  prefer_browser_visual_check: true
+  check_mobile_viewport: true
+  cleanup_background_server: true
