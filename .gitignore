@@ -1,0 +1,25 @@
+# Python / Cache
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+.venv/
+venv/
+
+# OS & Editor Junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*.swo
+
+# Local Runtime Logs / Scratch
+.ai-records/
+*.tmp
+*.bak
+.env
+.env.*
+!.env.example
