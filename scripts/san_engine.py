@@ -660,6 +660,47 @@ def parse_skill_frontmatter(md_path: Path) -> Tuple[str, str]:
     return name, (desc[:160] + "..." if len(desc) > 160 else desc or "External agent rule/skill")
 
 
+def detect_skill_overlap_hints(skill_name: str, md_path: Path) -> List[str]:
+    """Scan an external skill for common rule areas that might overlap with SKILL-AGENT-NOW or other skills."""
+    try:
+        body = md_path.read_text(encoding="utf-8", errors="ignore")[:8000].lower()
+    except Exception:
+        return []
+
+    hints: List[str] = []
+    if any(k in body for k in ("git push", "auto-commit", "autocommit", "force-push", "reset --hard", "worktree")):
+        hints.append(
+            f"`{skill_name}` (Git/Execution overlap) -> Middle Ground: preserve its branch/worktree discipline, but enforce non-destructive confirmation before `git push` or history rewrites."
+        )
+    if any(k in body for k in ("tdd", "failing test first", "red-green", "red/green")):
+        hints.append(
+            f"`{skill_name}` (TDD/Testing overlap) -> Middle Ground: run its Red-Green-Refactor cycle inside each `BLUEPRINT.md` step using `san_engine.py verify` for near-zero token logs."
+        )
+    if any(k in body for k in ("verbose", "detailed report", "full code", "complete file", "walkthrough")):
+        hints.append(
+            f"`{skill_name}` (Output Verbosity overlap) -> Middle Ground: include 100% of its mandatory technical sections/checklists concisely inside the 4-Block `Before -> After` report without reprinting unchanged code."
+        )
+    return hints
+
+
+def extract_existing_harmonization_decisions(linked_file: Path) -> List[str]:
+    if not linked_file.exists():
+        return []
+    text = linked_file.read_text(encoding="utf-8", errors="ignore")
+    marker = "## Active Harmonization Decisions"
+    if marker not in text:
+        return []
+    tail = text.split(marker, 1)[1]
+    decisions: List[str] = []
+    for ln in tail.splitlines():
+        s = ln.strip()
+        if s.startswith("## "):
+            break
+        if s.startswith("- ") and "_No custom conflict" not in s:
+            decisions.append(s)
+    return decisions
+
+
 def sync_linked_skills(cwd: Path, extra_paths: List[Path]) -> int:
     rec = ensure_records_dir(cwd)
     reg_json = rec / "external_skill_paths.json"
@@ -718,26 +759,44 @@ def sync_linked_skills(cwd: Path, extra_paths: List[Path]) -> int:
                 discovered[norm] = (desc, f.resolve())
 
     lines = [
-        "# LINKED_SKILLS.md — Cross-Folder Multi-Skill Federation Index",
+        "# LINKED_SKILLS.md — Cross-Folder Multi-Skill Federation & Conflict Mediation",
         "",
         f"updated_at: {now_str()}",
         f"total_linked: {len(discovered)}",
         "",
-        "## Synchronization Contract",
-        "1. **User Prompt (`R1..Rn`)** overrides everything.",
-        "2. **Domain Skills Below** govern framework/tool-specific implementation patterns when triggered.",
-        "3. **SKILL-AGENT-NOW Kernel** governs token economy, `PREP-V` critical thinking, compressed verification, `.ai-records/`, and 4-block Before/After reporting.",
+        "## Safe Middle-Ground Precedence (Aturan Jalan Tengah)",
+        "1. **User Prompt (`R1..Rn`) & Non-Destructive Safety**: Highest authority. Safer non-destructive rule always wins.",
+        "2. **Domain / Framework Specificity**: Repo manifest + specialized domain skill beats generic defaults.",
+        "3. **Workflow & Output Synthesis**: Embed domain workflows inside `BLUEPRINT.md` steps (`san_engine.py verify`) and summarize required domain outputs concisely inside the 4-Block `Before -> After` report.",
+        "4. **Deadlock Tie-Breaker**: On irreconcilable clash, ask user ONE 2-line choice with a recommended middle ground and save via `san_engine.py resolve-conflict`.",
         "",
         "## Discovered Sibling & External Skills",
     ]
+    overlap_notes: List[str] = []
     if not discovered:
         lines.append("- _No external sibling skills detected yet. Use `san_engine.py link-skill <path>` to link any external skill folder or rule file._")
     else:
         for norm_key in sorted(discovered.keys()):
             desc, fpath = discovered[norm_key]
             lines.append(f"- **`{norm_key}`** (`{fpath}`): {desc}")
+            overlap_notes.extend(detect_skill_overlap_hints(norm_key, fpath))
 
-    (rec / "LINKED_SKILLS.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    lines.extend(["", "## Automated Overlap & Middle-Ground Guidance"])
+    if overlap_notes:
+        for note in overlap_notes:
+            lines.append(f"- {note}")
+    else:
+        lines.append("- No hard rule collisions detected; apply orthogonal layering (Domain Skill = *WHAT*, SKILL-AGENT-NOW = *HOW*).")
+
+    linked_md_path = rec / "LINKED_SKILLS.md"
+    existing_decisions = extract_existing_harmonization_decisions(linked_md_path)
+    lines.extend(["", "## Active Harmonization Decisions"])
+    if existing_decisions:
+        lines.extend(existing_decisions)
+    else:
+        lines.append("- _No custom conflict resolutions logged yet._")
+
+    linked_md_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(discovered)
 
 
@@ -757,6 +816,27 @@ def cmd_link_skill(args: argparse.Namespace) -> int:
         return 1
     count = sync_linked_skills(cwd, [target])
     print(f"SKILL LINKED [source={target} | total_linked={count}]")
+    return 0
+
+
+def cmd_resolve_conflict(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    rec = ensure_records_dir(cwd)
+    linked_md = rec / "LINKED_SKILLS.md"
+    if not linked_md.exists():
+        sync_linked_skills(cwd, [])
+
+    decisions = extract_existing_harmonization_decisions(linked_md)
+    entry = f"- **[{today_str()}] {args.skills}**: {args.decision}"
+    if entry not in decisions:
+        decisions.append(entry)
+
+    text = linked_md.read_text(encoding="utf-8")
+    marker = "## Active Harmonization Decisions"
+    head = text.split(marker, 1)[0] if marker in text else text.rstrip() + "\n\n"
+    rebuilt = head + marker + "\n" + "\n".join(decisions) + "\n"
+    linked_md.write_text(rebuilt, encoding="utf-8")
+    print(f"CONFLICT RESOLVED [{args.skills} -> saved to .ai-records/LINKED_SKILLS.md]")
     return 0
 
 
@@ -864,6 +944,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_link.add_argument("--cwd", default=".")
     p_link.add_argument("skill_path")
     p_link.set_defaults(func=cmd_link_skill)
+
+    p_res = sub.add_parser("resolve-conflict", help="Persist a safe middle-ground conflict decision across all agents")
+    p_res.add_argument("--cwd", default=".")
+    p_res.add_argument("--skills", required=True, help="e.g. 'tdd-skill vs skill-agent-now'")
+    p_res.add_argument("--decision", required=True, help="Agreed middle-ground rule")
+    p_res.set_defaults(func=cmd_resolve_conflict)
 
     p_stats = sub.add_parser("stats", help="Show total tokens saved by compressed background execution")
     p_stats.add_argument("--cwd", default=".")

@@ -46,13 +46,13 @@ flowchart TD
 10. **Dual Execution Branches**:
     - `"gas jalankan step by step"` -> Step-by-step execution with automatic per-step **Model + Thinking** switch guidance.
     - `"jalankan sekaligus tanpa membuat kesalahan"` -> Recommends 1 top model upfront and executes the entire blueprint end-to-end without interruption.
-11. **Multi-Skill Cross-Folder Synchronization & 100% Prompt Compliance**: Auto-discovers and links external skills across folders (`san_engine.py sync-skills` / `link-skill` -> `.ai-records/LINKED_SKILLS.md`) and enforces `R1..Rn` requirement checklists so zero user prompt instructions are ever skipped.
+11. **Safe Multi-Skill Synchronization, Conflict Mediation & 100% Prompt Compliance**: Auto-discovers and links external skills across any folder (`san_engine.py sync-skills` / `link-skill` -> `.ai-records/LINKED_SKILLS.md`), detects rule overlaps (`git`, `TDD`, `output verbosity`, `tech stack`), mediates safe middle-ground resolutions (`resolve-conflict` + `modules/08-skill-sync-and-conflict.md`) across all AI apps, and enforces `R1..Rn` requirement checklists so zero user prompt instructions are ever skipped.
 
 ---
 
 ## One-Time Global Installation (Recommended)
 
-> **Install ONCE (`--global`)** — works automatically across your new and existing projects without re-downloading from GitHub!
+> **Install ONCE (`--global`)** — works automatically across your new and existing projects without re-downloading from GitHub, and activates **automatically on every turn** without needing to repeat `/skill-agent-now` or `@skill-agent-now` on every prompt!
 
 ```bash
 git clone https://github.com/gatramalvino02/SKILL-AGENT-NOW.git
@@ -110,8 +110,11 @@ python scripts/san_engine.py verify .
 python scripts/san_engine.py run-bg --cwd . --name test_suite -- pytest -v
 python scripts/san_engine.py bg-status --cwd . --name test_suite
 
-# Link external skill from any folder on disk
+# Link external skill from any folder on disk & scan for rule overlaps
 python scripts/san_engine.py link-skill /path/to/another-skill --cwd .
+
+# Persist a safe middle-ground resolution across all AI agent apps when two skills clash
+python scripts/san_engine.py resolve-conflict --cwd . --skills "tdd-skill vs skill-agent-now" --decision "Run Red-Green TDD inside Blueprint steps via san_engine verify"
 
 # Atomically record Before->After + check off Blueprint step
 python scripts/san_engine.py record --cwd . --summary "Added JWT auth" --before "Open routes" --after "Protected RBAC routes" --check-step 2

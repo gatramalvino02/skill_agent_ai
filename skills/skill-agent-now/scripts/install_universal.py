@@ -84,16 +84,17 @@ def upsert_managed_block(target_file: Path, block_body: str, header_if_new: str 
 
 
 def build_compact_pointer_block(skill_path_hint: str, engine_path_hint: str) -> str:
-    return f"""## SKILL-AGENT-NOW — Active Universal Operating Kernel
+    return f"""## SKILL-AGENT-NOW — Active Universal Operating Kernel (Auto-On)
 
-Follow all rules in `{skill_path_hint}` on **every turn** without exception:
+Follow all rules in `{skill_path_hint}` on **every turn** automatically (no repeated `/skill-agent-now` or `@skill-agent-now` command required):
 1. **Model Onboarding**: Check `.ai-records/MODELS_REGISTRY.md` (or `~/.skill-agent-now/MODELS_REGISTRY.md`). If `UNCONFIGURED`, ask ONCE for a **screenshot** (or list) of available models + thinking levels, rank `LIGHT` / `BALANCED` / `HEAVY`, and save.
 2. **100% Prompt Compliance (`R1..Rn`) & Prompt Rescue**: Fulfill every prompt requirement with zero silent skips. Rescue minimal/vague prompts with a 2-line Prompt Upgrade + Best Solution; for new greenfield projects present a **Recommended Default Stack + Choice Matrix** (Language, Framework, DB, Integrations, Deploy Target).
 3. **Living `BLUEPRINT.md`**: After brainstorming/stack selection, write `.ai-records/BLUEPRINT.md` including `[ ] Step 1..N` tier tags + **Proactive AI Value-Add Ideas** (*Quick Wins* & *Phase 2*).
 4. **Dual Execution Modes**:
    - `"gas jalankan step by step"` -> Run 1 step, verify, record, PAUSE, and recommend exact **Model + Thinking** switch for next step.
    - `"jalankan sekaligus tanpa membuat kesalahan"` -> Recommend 1 top reliable Model + Thinking once, then execute all steps `1..N` continuously without per-step switch prompts.
-5. **Token Economy, `PREP-V` & Zero-Noise Background Runner**: Load `modules/*.md` lazily on demand, verify imports/paths before coding, run checks in parallel via `python "{engine_path_hint}" verify .` (or `run-parallel`) so raw logs stay on disk (`0` LLM tokens), update `.ai-records/` via `record`, harmonize with sibling skills in `.ai-records/LINKED_SKILLS.md`, and end replies with the concise **4-Block Report** (*Summary & Concept | Before -> After | Done vs Agent Limitations | Next Step*)."""
+5. **Safe Multi-Skill Sync & Middle-Ground Conflict Mediation**: Harmonize with sibling skills (`.ai-records/LINKED_SKILLS.md`). Domain skills govern *framework/domain patterns*; this kernel governs *token economy, `PREP-V`, verification, and records*. If rules clash: non-destructive safety wins -> repo/domain specificity beats generic defaults -> synthesize required domain outputs concisely -> on true deadlock ask 1 two-line tie-breaker and save via `resolve-conflict`.
+6. **Token Economy, `PREP-V` & Zero-Noise Background Runner**: Load `modules/*.md` lazily, verify imports/paths before coding, run checks in parallel via `python "{engine_path_hint}" verify .` (raw logs on disk = `0` LLM tokens), update `.ai-records/` via `record`, and end replies with the concise **4-Block Report** (*Summary & Concept | Before -> After | Done vs Agent Limitations | Next Step*)."""
 
 
 def global_targets(home: Path) -> List[Tuple[str, Path]]:

@@ -226,13 +226,54 @@ class TestSkillAgentNow(unittest.TestCase):
             )
             self.assertEqual(rp.returncode, 0, rp.stderr)
             claude_merged = (proj / "CLAUDE.md").read_text(encoding="utf-8")
-            self.assertIn("Keep Legacy API v1 intact.", claude_merged)
+            self.assertIn(" keep Legacy API v1 intact." if False else "Keep Legacy API v1 intact.", claude_merged)
             self.assertIn("SKILL-AGENT-NOW", claude_merged)
             self.assertTrue((proj / ".cursor" / "rules" / "skill-agent-now.mdc").exists())
             self.assertTrue((proj / ".windsurf" / "rules" / "skill-agent-now.md").exists())
             self.assertTrue((proj / ".clinerules" / "skill-agent-now.md").exists())
             self.assertTrue((proj / ".github" / "copilot-instructions.md").exists())
             self.assertTrue((proj / ".ai-records" / "ACTIVE_STATE.md").exists())
+
+    def test_09_multi_skill_conflict_detection_and_resolution_persistence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj = tmp_path / "mixed_proj"
+            clash_skill = tmp_path / "other_folder" / "strict-tdd-autocommit"
+            proj.mkdir()
+            clash_skill.mkdir(parents=True)
+            (clash_skill / "SKILL.md").write_text(
+                "---\nname: strict-tdd-autocommit\ndescription: Enforces Red-Green TDD and auto-commit git push.\n---\n"
+                "Always write failing test first (TDD), output a detailed report walkthrough, and run git push.\n",
+                encoding="utf-8",
+            )
+
+            r_link = run_py(ENGINE, ["link-skill", "--cwd", str(proj), str(clash_skill)])
+            self.assertEqual(r_link.returncode, 0, r_link.stderr)
+            linked_md = (proj / ".ai-records" / "LINKED_SKILLS.md").read_text(encoding="utf-8")
+            self.assertIn("Git/Execution overlap", linked_md)
+            self.assertIn("TDD/Testing overlap", linked_md)
+            self.assertIn("Output Verbosity overlap", linked_md)
+
+            r_res = run_py(
+                ENGINE,
+                [
+                    "resolve-conflict",
+                    "--cwd",
+                    str(proj),
+                    "--skills",
+                    "strict-tdd-autocommit vs skill-agent-now",
+                    "--decision",
+                    "Run Red-Green TDD inside Blueprint steps via san_engine verify; require user confirmation before git push.",
+                ],
+            )
+            self.assertEqual(r_res.returncode, 0, r_res.stderr)
+
+            # Re-syncing skills must preserve saved conflict decisions!
+            r_sync = run_py(ENGINE, ["sync-skills", "--cwd", str(proj)])
+            self.assertEqual(r_sync.returncode, 0)
+            re_linked = (proj / ".ai-records" / "LINKED_SKILLS.md").read_text(encoding="utf-8")
+            self.assertIn("strict-tdd-autocommit vs skill-agent-now", re_linked)
+            self.assertIn("require user confirmation before git push", re_linked)
 
 
 if __name__ == "__main__":

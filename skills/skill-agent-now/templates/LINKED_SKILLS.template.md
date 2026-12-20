@@ -1,12 +1,19 @@
-# LINKED_SKILLS.md — Cross-Folder Multi-Skill Federation Index
+# LINKED_SKILLS.md — Cross-Folder Multi-Skill Federation & Conflict Mediation
 
-> Auto-populated by `python scripts/san_engine.py sync-skills` or `link-skill <path>`.
-> **Synchronization Rule**: `SKILL-AGENT-NOW` acts as the overarching execution, token-saving, record-keeping, and verification kernel. When a task matches any linked skill below, load that skill's domain instructions and execute them under `SKILL-AGENT-NOW` discipline.
+> Auto-populated by `python scripts/san_engine.py sync-skills`, `link-skill <path>`, and `resolve-conflict`.
+> Read across ALL AI agent apps (Antigravity, Claude Code, Codex, OpenCode, Cursor, Windsurf, Cline, Copilot, etc.) so multi-skill behavior never drifts.
 
-## Precedence Order (Zero Conflict)
-1. Explicit User Prompt Instructions (`R1..Rn`) & Safety Guards
-2. Linked Project / Domain Skill Contracts (framework/API/UI specifics)
-3. `SKILL-AGENT-NOW` Kernel (token economy, `PREP-V`, `.ai-records/`, model routing, 4-block Before/After report)
+## Safe Middle-Ground Precedence (Aturan Jalan Tengah)
+1. **User Prompt (`R1..Rn`) & Non-Destructive Safety**: Highest authority. If one skill permits risky/auto-push/destructive actions and another forbids it, **safety always wins**.
+2. **Domain / Framework Specificity**: Repo manifest (`package.json`/`pyproject.toml`) + specialized domain skill beats generic defaults.
+3. **Output & Workflow Synthesis**: Embed sibling skill workflows (e.g., TDD, audit checklists, UI rules) inside `BLUEPRINT.md` steps and summarize mandatory outputs inside the concise 4-Block `Before -> After` report without filler bloat.
+4. **Deadlock Tie-Breaker**: If two skills irreconcilably contradict, ask the user ONE 2-line choice with a recommended middle ground and log it below.
 
 ## Discovered & Linked Skills
 - _Run `san_engine.py sync-skills` to auto-index sibling skills across `.agents/`, `.claude/`, `.codex/`, `.opencode/`, `.cursor/`, `.windsurf/`, `.clinerules/`, and external paths._
+
+## Automated Overlap & Middle-Ground Guidance
+- _Populated automatically when external skills are detected._
+
+## Active Harmonization Decisions
+- _No custom conflict resolutions logged yet._
