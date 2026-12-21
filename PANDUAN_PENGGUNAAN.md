@@ -14,15 +14,15 @@
 Buka **PowerShell**, lalu *copy-paste* 3 baris ini (atau jalankan `.\install.ps1`):
 ```powershell
 git clone https://github.com/gatramalvino02/skill_agent_ai.git
-cd Skill Agent
+cd skill_agent_ai
 python scripts/install_universal.py --global --doctor
 ```
 - Jika muncul **`GLOBAL INSTALL COMPLETE`** dan **`Activation Mode = ON-DEMAND`** → **BERES!**
-- **Folder `Skill Agent` hasil download itu boleh langsung dihapus** karena semua file sudah tersalin ke sistem laptopmu.
+- **Folder `skill_agent_ai` hasil download itu boleh langsung dihapus** karena semua file sudah tersalin ke sistem laptopmu.
 - Restart / buka **chat baru** di aplikasi AI kamu.
 
 ### Kondisi 2: Windows (Tidak Punya Git / Error `git not recognized`)
-1. Buka repo GitHub **Skill Agent** → klik tombol hijau **`Code`** → **`Download ZIP`**.
+1. Buka repo GitHub **skill_agent_ai** → klik tombol hijau **`Code`** → **`Download ZIP`**.
 2. Ekstrak ZIP → buka foldernya → klik address bar folder → ketik `powershell` → Enter.
 3. Jalankan:
 ```powershell
@@ -33,7 +33,7 @@ python scripts/install_universal.py --global --doctor
 ### Kondisi 3: Mac (macOS) atau Linux
 ```bash
 git clone https://github.com/gatramalvino02/skill_agent_ai.git
-cd Skill Agent
+cd skill_agent_ai
 python3 scripts/install_universal.py --global --doctor
 ```
 
