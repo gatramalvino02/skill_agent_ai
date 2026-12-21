@@ -6,6 +6,6 @@
 - **Execution Mode**: UNSET (`STEP_BY_STEP` | `ONE_SHOT`)
 - **Current Blueprint Step**: Pending
 - **Last Change**: Initialized `.ai-records/`
-- **Before -> After**: Uninitialized -> SKILL-AGENT-NOW records ready
+- **Before -> After**: Uninitialized -> Skill Agent records ready
 - **Verification Status**: Ready
 - **Next Exact Action**: Check `MODELS_REGISTRY.md` and `BLUEPRINT.md`, then execute next `[ ]` item.

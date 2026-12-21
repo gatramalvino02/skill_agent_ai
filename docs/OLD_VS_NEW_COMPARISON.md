@@ -1,16 +1,16 @@
-# Perbandingan Jujur: `skill_agent_ai` (Lama) vs `SKILL-AGENT-NOW v1.2` vs `v2.0` (Hasil Mix Terbaik)
+# Evolution Audit: `skill_agent_ai` v1 vs Intermediate Draft vs **Skill Agent v2.0**
 
-Audit berbasis bukti langsung dari seluruh file di `skill_agent_ai-main.zip` dan `SKILL-AGENT-NOW v1.2`.
+Audit berbasis bukti dari evolusi seluruh file `skill_agent_ai` lama dan iterasi `Skill Agent v1.2` hingga lahirnya **`Skill Agent v2.0`**.
 
 ---
 
 ## 1. Tabel Perbandingan Lengkap
 
-| Aspek / Fitur | `skill_agent_ai` (Lama) | `SKILL-AGENT-NOW v1.2` | `SKILL-AGENT-NOW v2.0` (Final Mix) |
+| Aspek / Fitur | `skill_agent_ai` (Lama) | `Skill Agent v1.2` | `Skill Agent v2.0` (Final Mix) |
 | :--- | :--- | :--- | :--- |
 | **Token Budget `SKILL.md` inti** | ~1.170 token *(sangat ramping, tapi memaksa `compile_skill.py` + `config.yaml`)* | ~1.615 token *(ringkas & langsung edit)* | **~1.900 token** *(LEAN OK, 0 langkah compile rumit)* |
 | **Jumlah Modul Domain** | 19 file (`00..18` + `99`) — *terlalu pecah, rawan salah pilih* | 9 file (`00..08`) — *rapi & jelas* | **10 file (`00..08` + `99-custom-rules`)** — *padat & lengkap tanpa bloat* |
-| **Cara Aktivasi Global** | Auto-boot agresif (menulis adapter diam-diam) | **ON-DEMAND** (`@skill-agent-now` / `/skill-agent-now` / `$skill-agent-now`) | **ON-DEMAND default** *(+ opsi `--always-on`)* |
+| **Cara Aktivasi Global** | Auto-boot agresif (menulis adapter diam-diam) | **ON-DEMAND** (`@skill-agent` / `/skill-agent` / `$skill-agent`) | **ON-DEMAND default** *(+ opsi `--always-on`)* |
 | **Onboarding Project Sudah Jadi (Brownfield)** | `init_memory.py --scan` (peta file & index, belum gabung git forensics + `BLUEPRINT [x]`) | `san_engine.py onboard .` (AST/regex, route, DB, TODO, Git, cache fingerprint, anti-`.env`) | **Gabungan terbaik:** `onboard .` + **Deteksi Versi Major** (`next 15`, `react 19`, `tailwindcss 4`) |
 | **Pencarian Cepat & Rotasi Memori** | **Ada** (`--find`, `--find-history`, `--prune`) | Belum ada | **Diambil & Ditingkatkan:** `find`, `find-history`, `prune` (`MISTAKES_ARCHIVE.md`) |
 | **Hygiene Scanner (Secret/Debug/TODO/Empty Catch)** | **Ada** (`verify.py --hygiene` + redact `***`) | Belum ada | **Diambil:** `san_engine.py hygiene` & `verify --hygiene` (`***REDACTED***`) |
@@ -45,7 +45,7 @@ Audit berbasis bukti langsung dari seluruh file di `skill_agent_ai-main.zip` dan
 4. **Laporan `ultra` ekstrem (`Done | Verified | Next`)** yang memotong penjelasan konsep, `Before -> After`, dan transparansi batasan agent.
 5. **Pengulangan logika verifikasi sekuensial** tanpa runner paralel/detached `run-bg` & telemetri `stats`.
 
-### Dibuang / Diperbaiki dari `SKILL-AGENT-NOW v1.2`
+### Dibuang / Diperbaiki dari `Skill Agent v1.2`
 1. `subprocess.run` tanpa process-tree kill di Windows/POSIX → diganti `kill_process_tree`.
 2. `verify` & `record` terpisah 2 giliran → disatukan jadi 1-roundtrip `verify --hygiene --track`.
 3. Tidak adanya cek secret/debug/placeholder otomatis & diff-budget → ditambah `hygiene` & `diff-budget`.

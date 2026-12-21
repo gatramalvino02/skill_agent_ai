@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SKILL-AGENT-NOW Engine (san_engine.py)
+Skill Agent Engine (san_engine.py)
 Zero-dependency Python 3 stdlib toolkit for:
   1. Near-zero-token parallel & detached background command execution (RTK-style compression)
   2. Persistent .ai-records/ initialization & atomic single-call logging
@@ -281,7 +281,7 @@ def global_hub_dir() -> Path:
     env_override = os.environ.get("SAN_GLOBAL_HOME")
     if env_override:
         return Path(env_override).expanduser().resolve()
-    return Path.home() / ".skill-agent-now"
+    return Path.home() / ".skill-agent"
 
 
 def skill_root_dir() -> Path:
@@ -1349,7 +1349,7 @@ def execute_parallel_commands(cwd: Path, commands: List[str], timeout: int) -> i
     total_elapsed = round(time.perf_counter() - t0, 2)
 
     # Write full raw log to disk (0 LLM tokens!)
-    raw_sections: List[str] = [f"# SKILL-AGENT-NOW Parallel Run ({now_str()})\n"]
+    raw_sections: List[str] = [f"# Skill Agent Parallel Run ({now_str()})\n"]
     raw_char_total = 0
     for idx, res in enumerate(results, 1):
         raw_out = res["output"]
@@ -2016,7 +2016,7 @@ def parse_skill_frontmatter(md_path: Path) -> Tuple[str, str]:
 
 
 def detect_skill_overlap_hints(skill_name: str, md_path: Path) -> List[str]:
-    """Scan an external skill for common rule areas that might overlap with SKILL-AGENT-NOW or other skills."""
+    """Scan an external skill for common rule areas that might overlap with Skill Agent or other skills."""
     try:
         body = md_path.read_text(encoding="utf-8", errors="ignore")[:8000].lower()
     except Exception:
@@ -2108,7 +2108,7 @@ def sync_linked_skills(cwd: Path, extra_paths: List[Path]) -> int:
         for f in files:
             name, desc = parse_skill_frontmatter(f)
             norm = name.lower().strip()
-            if norm in {"skill-agent-now", "skill_agent_now"}:
+            if norm in {"skill-agent", "skill_agent"}:
                 continue
             if norm not in discovered:
                 discovered[norm] = (desc, f.resolve())
@@ -2141,7 +2141,7 @@ def sync_linked_skills(cwd: Path, extra_paths: List[Path]) -> int:
         for note in overlap_notes:
             lines.append(f"- {note}")
     else:
-        lines.append("- No hard rule collisions detected; apply orthogonal layering (Domain Skill = *WHAT*, SKILL-AGENT-NOW = *HOW*).")
+        lines.append("- No hard rule collisions detected; apply orthogonal layering (Domain Skill = *WHAT*, Skill Agent = *HOW*).")
 
     linked_md_path = rec / "LINKED_SKILLS.md"
     existing_decisions = extract_existing_harmonization_decisions(linked_md_path)
@@ -2222,7 +2222,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    p = argparse.ArgumentParser(description="SKILL-AGENT-NOW Zero-Token Engine")
+    p = argparse.ArgumentParser(description="Skill Agent Zero-Token Engine")
     sub = p.add_subparsers(dest="subcmd", required=True)
 
     p_onb = sub.add_parser("onboard", aliases=["scan"], help="Auto-detect GREENFIELD vs BROWNFIELD project and build deep .ai-records/ memory")
@@ -2350,7 +2350,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_res = sub.add_parser("resolve-conflict", help="Persist a safe middle-ground conflict decision across all agents")
     p_res.add_argument("--cwd", default=".")
-    p_res.add_argument("--skills", required=True, help="e.g. 'tdd-skill vs skill-agent-now'")
+    p_res.add_argument("--skills", required=True, help="e.g. 'tdd-skill vs skill-agent'")
     p_res.add_argument("--decision", required=True, help="Agreed middle-ground rule")
     p_res.set_defaults(func=cmd_resolve_conflict)
 

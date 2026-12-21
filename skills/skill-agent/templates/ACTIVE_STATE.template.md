@@ -7,7 +7,7 @@ last_verified: Never
 updated_at: YYYY-MM-DD HH:MM
 
 ## Current Focus
-- Workspace initialized with SKILL-AGENT-NOW.
+- Workspace initialized with Skill Agent.
 
 ## Last Completed Action
 - None yet.

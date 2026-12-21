@@ -43,8 +43,8 @@ class TestSkillAgentNow(unittest.TestCase):
             "LINKED_SKILLS.md",
             "R1..Rn",
             "onboard .",
-            "@skill-agent-now",
-            "/skill-agent-now",
+            "@skill-agent",
+            "/skill-agent",
         ]
         for phrase in required_phrases:
             self.assertIn(phrase, skill_text, f"Missing required kernel contract: {phrase}")
@@ -216,23 +216,23 @@ class TestSkillAgentNow(unittest.TestCase):
             (fake_home / ".claude").mkdir(parents=True)
             (fake_home / ".claude" / "CLAUDE.md").write_text(
                 "# My Global Rule\n- Prefer Indonesian replies.\n\n"
-                "<!-- BEGIN SKILL-AGENT-NOW -->\nold auto block\n<!-- END SKILL-AGENT-NOW -->\n",
+                "<!-- BEGIN Skill Agent -->\nold auto block\n<!-- END Skill Agent -->\n",
                 encoding="utf-8",
             )
 
-            env = {"SAN_USER_HOME": str(fake_home), "SAN_GLOBAL_HOME": str(fake_home / ".skill-agent-now")}
+            env = {"SAN_USER_HOME": str(fake_home), "SAN_GLOBAL_HOME": str(fake_home / ".skill-agent")}
             rg = run_py(INSTALLER, ["--global"], env=env)
             self.assertEqual(rg.returncode, 0, rg.stderr)
             self.assertIn("mode=ON-DEMAND", rg.stdout)
-            self.assertTrue((fake_home / ".agents" / "skills" / "skill-agent-now" / "SKILL.md").exists())
-            self.assertTrue((fake_home / ".claude" / "skills" / "skill-agent-now" / "SKILL.md").exists())
-            self.assertTrue((fake_home / ".codex" / "skills" / "skill-agent-now" / "SKILL.md").exists())
-            self.assertTrue((fake_home / ".config" / "opencode" / "skills" / "skill-agent-now" / "SKILL.md").exists())
-            self.assertTrue((fake_home / ".gemini" / "config" / "skills" / "skill-agent-now" / "SKILL.md").exists())
+            self.assertTrue((fake_home / ".agents" / "skills" / "skill-agent" / "SKILL.md").exists())
+            self.assertTrue((fake_home / ".claude" / "skills" / "skill-agent" / "SKILL.md").exists())
+            self.assertTrue((fake_home / ".codex" / "skills" / "skill-agent" / "SKILL.md").exists())
+            self.assertTrue((fake_home / ".config" / "opencode" / "skills" / "skill-agent" / "SKILL.md").exists())
+            self.assertTrue((fake_home / ".gemini" / "config" / "skills" / "skill-agent" / "SKILL.md").exists())
             # Default ON-DEMAND removes only our managed block, keeping user's custom global rule!
             cleaned_global_claude = (fake_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
             self.assertIn("Prefer Indonesian replies.", cleaned_global_claude)
-            self.assertNotIn("BEGIN SKILL-AGENT-NOW", cleaned_global_claude)
+            self.assertNotIn("BEGIN Skill Agent", cleaned_global_claude)
             self.assertFalse((fake_home / ".gemini" / "GEMINI.md").exists())
 
             # Opt-in --always-on should write global steering files cleanly
@@ -249,10 +249,10 @@ class TestSkillAgentNow(unittest.TestCase):
             self.assertEqual(rp.returncode, 0, rp.stderr)
             claude_merged = (proj / "CLAUDE.md").read_text(encoding="utf-8")
             self.assertIn(" keep Legacy API v1 intact." if False else "Keep Legacy API v1 intact.", claude_merged)
-            self.assertIn("SKILL-AGENT-NOW", claude_merged)
-            self.assertTrue((proj / ".cursor" / "rules" / "skill-agent-now.mdc").exists())
-            self.assertTrue((proj / ".windsurf" / "rules" / "skill-agent-now.md").exists())
-            self.assertTrue((proj / ".clinerules" / "skill-agent-now.md").exists())
+            self.assertIn("Skill Agent", claude_merged)
+            self.assertTrue((proj / ".cursor" / "rules" / "skill-agent.mdc").exists())
+            self.assertTrue((proj / ".windsurf" / "rules" / "skill-agent.md").exists())
+            self.assertTrue((proj / ".clinerules" / "skill-agent.md").exists())
             self.assertTrue((proj / ".github" / "copilot-instructions.md").exists())
             self.assertTrue((proj / ".ai-records" / "ACTIVE_STATE.md").exists())
 
@@ -283,7 +283,7 @@ class TestSkillAgentNow(unittest.TestCase):
                     "--cwd",
                     str(proj),
                     "--skills",
-                    "strict-tdd-autocommit vs skill-agent-now",
+                    "strict-tdd-autocommit vs skill-agent",
                     "--decision",
                     "Run Red-Green TDD inside Blueprint steps via san_engine verify; require user confirmation before git push.",
                 ],
@@ -294,7 +294,7 @@ class TestSkillAgentNow(unittest.TestCase):
             r_sync = run_py(ENGINE, ["sync-skills", "--cwd", str(proj)])
             self.assertEqual(r_sync.returncode, 0)
             re_linked = (proj / ".ai-records" / "LINKED_SKILLS.md").read_text(encoding="utf-8")
-            self.assertIn("strict-tdd-autocommit vs skill-agent-now", re_linked)
+            self.assertIn("strict-tdd-autocommit vs skill-agent", re_linked)
             self.assertIn("require user confirmation before git push", re_linked)
 
     def test_10_onboard_greenfield_empty_folder(self) -> None:
