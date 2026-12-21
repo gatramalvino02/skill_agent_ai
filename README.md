@@ -1,31 +1,30 @@
 <div align="center">
 
-![Skill Agent v2.0 Banner](./assets/banner.jpg)
+![Skill Agent Banner](./assets/banner.jpg)
 
 # Skill Agent
 
 **Universal, Token-Frugal, High-Reliability Operating Kernel for Every AI Agent**
 
-One lightweight skill (`~1,650 tokens`) that auto-onboards existing projects at **0 LLM tokens**, upgrades weak-model reasoning (`PREP-V`), runs near-zero-token parallel background checks with secret redaction, routes models from your screenshot, and safely harmonizes with every other skill you own.
+One lightweight skill (`~1,875 tokens`) that auto-activates globally (`ALWAYS-ON` default), auto-onboards existing projects at **0 LLM tokens**, enforces domain modules + model tier checks on every task, runs near-zero-token parallel checks (`san_engine.py verify --hygiene --track`), and proves compliance with a visible `Rule Receipt`.
 
-[![Version](https://img.shields.io/badge/version-2.0.0-10B981?style=flat-square)](https://github.com/gatramalvino02/skill_agent_ai)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](./LICENSE)
 [![Python 3.8+ Zero Deps](https://img.shields.io/badge/python-3.8%2B%20stdlib%20only-3776AB?style=flat-square&logo=python&logoColor=white)](./scripts/san_engine.py)
-[![Tests](https://img.shields.io/badge/tests-14%2F14%20passing-10B981?style=flat-square)](./tests/test_skill_agent.py)
-[![Core Budget](https://img.shields.io/badge/SKILL.md-~1.65k%20tokens-0F172A?style=flat-square)](./SKILL.md)
+[![Tests](https://img.shields.io/badge/tests-15%2F15%20passing-10B981?style=flat-square)](./tests/test_skill_agent.py)
+[![Core Budget](https://img.shields.io/badge/SKILL.md-~1.88k%20tokens-0F172A?style=flat-square)](./SKILL.md)
 [![Agents](https://img.shields.io/badge/platforms-18%2B%20AI%20agents-F59E0B?style=flat-square)](#supported-platforms)
 
-[**Panduan Lengkap (Bahasa Indonesia)**](./PANDUAN_PENGGUNAAN.md) · [**Quick Install**](#one-time-install) · [**How It Works**](#architecture) · [**Old vs v2.0 Audit**](./docs/OLD_VS_NEW_COMPARISON.md) · [**Benchmark Matrix**](./docs/GLOBAL_BENCHMARK_MATRIX.md) · [**Web/Chat Capsule**](./PORTABLE_CAPSULE.md)
+[**Panduan Penggunaan**](./PANDUAN_PENGGUNAAN.md) · [**Quick Install**](#one-time-install) · [**How It Works**](#architecture) · [**Evolution Audit**](./docs/OLD_VS_NEW_COMPARISON.md) · [**Benchmark Matrix**](./docs/GLOBAL_BENCHMARK_MATRIX.md) · [**Web/Chat Capsule**](./PORTABLE_CAPSULE.md)
 
 </div>
 
 ---
 
-## Why Skill Agent v2.0?
+## Why Skill Agent?
 
-Most AI coding agents waste **40–60% of tokens** dumping verbose test logs, re-reading giant files, forgetting project context between tools, hallucinating outdated package APIs, or silently dropping prompt requirements.
+Most AI coding agents waste **40–60% of tokens** dumping verbose test logs, re-reading giant files, forgetting project context between tools, hallucinating outdated package APIs, or silently skipping instructions.
 
-**Skill Agent** fixes all of that in one clean, zero-dependency package—invoked on demand with **`/skill-agent`**, **`@skill-agent`**, or **`$skill-agent`**.
+**Skill Agent** fixes that in one clean, zero-dependency package—active automatically every turn across supported agents (with optional `--on-demand` mode if preferred).
 
 | Capability | What It Solves |
 | :--- | :--- |
@@ -65,7 +64,7 @@ flowchart TD
 
 ## One-Time Install
 
-> **Install ONCE globally** — after installation, the downloaded folder can even be deleted. Invoke **`/skill-agent`**, **`@skill-agent`**, or **`$skill-agent`** cleanly whenever you need it *(default mode is `ON-DEMAND`; pass `--always-on` if you prefer auto-injection)*.
+> **Install ONCE globally** — after installation, it stays **`ALWAYS-ON`** across supported agents automatically (plus an Antigravity `SessionStart` hook). Just open a new chat and type your task *(pass `--on-demand` if you prefer manual `/skill-agent` invocation)*.
 
 ### Windows (PowerShell)
 ```powershell
@@ -97,19 +96,23 @@ Copy the capsule inside [**`PORTABLE_CAPSULE.md`**](./PORTABLE_CAPSULE.md) into 
 
 ---
 
-## Everyday Invocation
+## Everyday Usage
 
-| Platform | Call It Once Per Chat | Notes |
+After global install, **Skill Agent is `ALWAYS-ON` automatically** — just open a new chat and type your task directly. Optional manual triggers if you switched to `--on-demand`:
+
+| Platform | Optional Manual Invoke | Global Auto-Rule & Hard Hook Synced |
 | :--- | :--- | :--- |
-| **Antigravity** | `/skill-agent` or `@skill-agent` | Auto-discovers `~/.gemini/config/skills/skill-agent/` |
-| **Claude Code** | `/skill-agent` | Also supports `CLAUDE.md` via `--project` / `--always-on` |
-| **OpenAI Codex** | `$skill-agent` | Auto-discovers `~/.codex/skills/skill-agent/` |
-| **OpenCode** | `/skill-agent` | Auto-discovers `~/.config/opencode/skills/skill-agent/` |
-| **Cursor / Windsurf** | `@skill-agent` | Supports `.cursor/rules/` & `.windsurf/rules/` via `--project` |
-| **Cline / Roo / Kilo / Copilot** | `"Aktifkan skill-agent"` | Full workspace adapters available via `--project` |
-| **Kiro / Trae / Zed / Aider** | Run `--project .` once | Non-destructive merge into native rule files |
+| **Antigravity** | `/skill-agent` or `@skill-agent` | `~/.gemini/GEMINI.md` + `~/.gemini/config/hooks.json` (5 events) |
+| **Claude Code** | `/skill-agent` | `~/.claude/CLAUDE.md` + `~/.claude/settings.json` (3 events) |
+| **OpenAI Codex** | `$skill-agent` | `~/.codex/AGENTS.md` + `~/.codex/hooks.json` (3 events, approve once via `/hooks`) |
+| **Cursor** | `@skill-agent` | `~/.cursor/rules/skill-agent.mdc` + `~/.cursor/hooks.json` (`beforeShellExecution`) |
+| **Windsurf** | `@skill-agent` | `~/.codeium/windsurf/rules/skill-agent.md` + `~/.codeium/windsurf/hooks.json` (`pre_run_command`) |
+| **Gemini CLI** | `/skill-agent` | `~/.gemini/GEMINI.md` + `~/.gemini/settings.json` (`BeforeTool`) |
+| **GitHub Copilot** | `"Aktifkan skill-agent"` | `~/.copilot/copilot-instructions.md` + `~/.copilot/hooks/skill-agent.json` (`preToolUse`) |
+| **OpenCode** | `/skill-agent` | `~/.config/opencode/AGENTS.md` |
+| **Kiro / Trae / Zed / Aider / Cline** | Run `--project .` once | Non-destructive merge into native rule files |
 
-> Read the complete, beginner-friendly Indonesian guide covering every possible setup & daily scenario in [**`PANDUAN_PENGGUNAAN.md`**](./PANDUAN_PENGGUNAAN.md).
+> See [**`PANDUAN_PENGGUNAAN.md`**](./PANDUAN_PENGGUNAAN.md) for the short, practical install & daily-use guide.
 
 ---
 
@@ -157,7 +160,7 @@ python scripts/san_engine.py stats --cwd .
 ## Documentation & Deep Dives
 
 - [**`PANDUAN_PENGGUNAAN.md`**](./PANDUAN_PENGGUNAAN.md) — Simple, zero-confusion Indonesian playbook covering every install & daily-use scenario.
-- [**`docs/OLD_VS_NEW_COMPARISON.md`**](./docs/OLD_VS_NEW_COMPARISON.md) — Side-by-side audit of what was kept, improved, and dropped in **v2.0**.
+- [**`docs/OLD_VS_NEW_COMPARISON.md`**](./docs/OLD_VS_NEW_COMPARISON.md) — Side-by-side evolution audit of what was kept, improved, and dropped.
 - [**`docs/GLOBAL_BENCHMARK_MATRIX.md`**](./docs/GLOBAL_BENCHMARK_MATRIX.md) — Benchmark synthesis against `anthropics/skills`, `obra/superpowers`, `garrytan/gstack`, `rtk-ai/rtk`, `Cline Memory Bank`, `vercel-labs/agent-skills`, and `steipete/agent-rules`.
 - [**`PORTABLE_CAPSULE.md`**](./PORTABLE_CAPSULE.md) — Copy-paste / upload capsule for browser & chat AI agents.
 - [**`modules/99-custom-rules.md`**](./modules/99-custom-rules.md) — Optional personal rules slot preserved across updates.

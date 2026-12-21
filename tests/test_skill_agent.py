@@ -45,6 +45,9 @@ class TestSkillAgentNow(unittest.TestCase):
             "onboard .",
             "@skill-agent",
             "/skill-agent",
+            "Rule Receipt:",
+            "NO RAW VERIFY BYPASS",
+            "ALWAYS-ON",
         ]
         for phrase in required_phrases:
             self.assertIn(phrase, skill_text, f"Missing required kernel contract: {phrase}")
@@ -221,21 +224,50 @@ class TestSkillAgentNow(unittest.TestCase):
             )
 
             env = {"SAN_USER_HOME": str(fake_home), "SAN_GLOBAL_HOME": str(fake_home / ".skill-agent")}
+            # Default --global is now ALWAYS-ON across all supported agents + Antigravity SessionStart hook!
             rg = run_py(INSTALLER, ["--global"], env=env)
             self.assertEqual(rg.returncode, 0, rg.stderr)
-            self.assertIn("mode=ON-DEMAND", rg.stdout)
+            self.assertIn("mode=ALWAYS-ON", rg.stdout)
             self.assertTrue((fake_home / ".agents" / "skills" / "skill-agent" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".claude" / "skills" / "skill-agent" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".codex" / "skills" / "skill-agent" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".config" / "opencode" / "skills" / "skill-agent" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".gemini" / "config" / "skills" / "skill-agent" / "SKILL.md").exists())
-            # Default ON-DEMAND removes only our managed block, keeping user's custom global rule!
+            self.assertTrue((fake_home / ".gemini" / "GEMINI.md").exists())
+            self.assertTrue((fake_home / ".gemini" / "config" / "hooks.json").exists())
+            self.assertTrue((fake_home / ".claude" / "settings.json").exists())
+            self.assertTrue((fake_home / ".codex" / "hooks.json").exists())
+            self.assertTrue((fake_home / ".cursor" / "hooks.json").exists())
+            self.assertTrue((fake_home / ".codeium" / "windsurf" / "hooks.json").exists())
+            self.assertTrue((fake_home / ".gemini" / "settings.json").exists())
+            self.assertTrue((fake_home / ".copilot" / "hooks" / "skill-agent.json").exists())
+            self.assertTrue((fake_home / ".codex" / "AGENTS.md").exists())
+            self.assertTrue((fake_home / ".config" / "opencode" / "AGENTS.md").exists())
+            self.assertTrue((fake_home / ".cursor" / "rules" / "skill-agent.mdc").exists())
+            self.assertTrue((fake_home / ".codeium" / "windsurf" / "rules" / "skill-agent.md").exists())
+            self.assertTrue((fake_home / ".copilot" / "copilot-instructions.md").exists())
+            # Managed block update must preserve user's custom global rule!
+            merged_global_claude = (fake_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("Prefer Indonesian replies.", merged_global_claude)
+            self.assertIn("Rule Receipt:", merged_global_claude)
+
+            # Opt-out --on-demand removes ONLY our managed blocks & all 7 hooks, keeping user's custom global rule!
+            rg_off = run_py(INSTALLER, ["--global", "--on-demand"], env=env)
+            self.assertEqual(rg_off.returncode, 0, rg_off.stderr)
+            self.assertIn("mode=ON-DEMAND", rg_off.stdout)
             cleaned_global_claude = (fake_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
             self.assertIn("Prefer Indonesian replies.", cleaned_global_claude)
             self.assertNotIn("BEGIN Skill Agent", cleaned_global_claude)
             self.assertFalse((fake_home / ".gemini" / "GEMINI.md").exists())
+            self.assertFalse((fake_home / ".gemini" / "config" / "hooks.json").exists())
+            self.assertFalse((fake_home / ".claude" / "settings.json").exists())
+            self.assertFalse((fake_home / ".codex" / "hooks.json").exists())
+            self.assertFalse((fake_home / ".cursor" / "hooks.json").exists())
+            self.assertFalse((fake_home / ".codeium" / "windsurf" / "hooks.json").exists())
+            self.assertFalse((fake_home / ".gemini" / "settings.json").exists())
+            self.assertFalse((fake_home / ".copilot" / "hooks" / "skill-agent.json").exists())
 
-            # Opt-in --always-on should write global steering files cleanly
+            # Re-enable default ALWAYS-ON cleanly
             rg_on = run_py(INSTALLER, ["--global", "--always-on"], env=env)
             self.assertEqual(rg_on.returncode, 0, rg_on.stderr)
             self.assertIn("mode=ALWAYS-ON", rg_on.stdout)
@@ -485,6 +517,159 @@ class TestSkillAgentNow(unittest.TestCase):
             self.assertIn("HYGIENE PASS", res.stdout)
             self.assertIn("RECORDED OK", res.stdout)
             self.assertIn("Added double helper", (proj / ".ai-records" / "WORK_LOG.md").read_text(encoding="utf-8"))
+
+    def test_15_hard_lifecycle_hooks_antigravity_and_claude(self) -> None:
+        import json
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fake_hub = Path(tmp) / "hub"
+            fake_art = Path(tmp) / "art"
+            fake_hub.mkdir()
+            fake_art.mkdir()
+            (fake_hub / "MODELS_REGISTRY.md").write_text(
+                "status: CONFIGURED\n"
+                "| **LIGHT** (Fast) | Gemini Hydrogen | Low | stubs |\n"
+                "| **BALANCED** (Daily) | Gemini Helium | Medium | builds |\n"
+                "| **HEAVY** (Arch) | Gemini Neon | High | arch |\n",
+                encoding="utf-8",
+            )
+            hook_script = REPO_ROOT / "scripts" / "sa_hook.py"
+            env = os.environ.copy()
+            env["SAN_GLOBAL_HOME"] = str(fake_hub)
+
+            def call_hook(payload: dict, extra_args: list[str] | None = None) -> subprocess.CompletedProcess:
+                return subprocess.run(
+                    [sys.executable, str(hook_script), *(extra_args or [])],
+                    input=json.dumps(payload),
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    env=env,
+                )
+
+            # 1. SessionStart injects kernel + exact models
+            r_ss = call_hook({"cwd": "", "hookEventName": "SessionStart"})
+            self.assertEqual(r_ss.returncode, 0, r_ss.stderr)
+            msg = json.loads(r_ss.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("ALWAYS-ON", msg)
+            self.assertIn("Gemini Neon", msg)
+            self.assertIn("Rule Receipt:", msg)
+
+            # 2. PreInvocation resets state & reminds once per turn (invocationNum == 0 only)
+            r_pi0 = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PreInvocation",
+                "invocationNum": 0,
+                "lastUserInput": "Refactor the auth middleware and add tests",
+            })
+            self.assertIn("injectSteps", json.loads(r_pi0.stdout))
+            r_pi1 = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PreInvocation",
+                "invocationNum": 1,
+                "lastUserInput": "Refactor the auth middleware and add tests",
+            })
+            self.assertEqual(json.loads(r_pi1.stdout), {})
+
+            # 3. PreToolUse blocks raw pytest/unittest bypass, allows san_engine.py, asks on destructive git reset
+            r_deny = call_hook({
+                "hookEventName": "PreToolUse",
+                "cwd": str(tmp),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "pytest -q"}},
+            })
+            self.assertEqual(json.loads(r_deny.stdout)["decision"], "deny")
+            r_allow = call_hook({
+                "hookEventName": "PreToolUse",
+                "cwd": str(tmp),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": 'python san_engine.py verify .'}},
+            })
+            self.assertEqual(json.loads(r_allow.stdout)["decision"], "allow")
+            r_ask = call_hook({
+                "hookEventName": "PreToolUse",
+                "cwd": str(tmp),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "git reset --hard HEAD~1"}},
+            })
+            self.assertEqual(json.loads(r_ask.stdout)["decision"], "ask")
+
+            # 4. PostToolUse tracks code edit -> Stop forces continue!
+            call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PostToolUse",
+                "toolCall": {"name": "edit_file", "args": {"Path": "/app/auth.py"}},
+            })
+            r_stop_block = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "Stop",
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": False,
+            })
+            self.assertEqual(json.loads(r_stop_block.stdout)["decision"], "continue")
+
+            # Anti-loop: continuationActive=True allows stop
+            r_stop_loop = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "Stop",
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": True,
+            })
+            self.assertEqual(json.loads(r_stop_loop.stdout)["decision"], "stop")
+
+            # Running san_engine.py verify clears Stop gate!
+            call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PostToolUse",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": 'python san_engine.py verify . --hygiene'}},
+            })
+            r_stop_ok = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "Stop",
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": False,
+            })
+            self.assertEqual(json.loads(r_stop_ok.stdout)["decision"], "stop")
+
+            # 5. Exit-2 blocking adapters: Claude Code, Codex CLI, Windsurf
+            r_claude_deny = call_hook(
+                {"hook_event_name": "PreToolUse", "cwd": str(tmp), "tool_name": "Bash", "tool_input": {"command": "npm test"}},
+                extra_args=["--agent", "claude"],
+            )
+            self.assertEqual(r_claude_deny.returncode, 2)
+            self.assertIn("san_engine.py", r_claude_deny.stderr)
+
+            r_codex_deny = call_hook(
+                {"hook_event_name": "PreToolUse", "cwd": str(tmp), "tool_name": "Bash", "tool_input": {"command": "pytest -q"}},
+                extra_args=["--agent", "codex"],
+            )
+            self.assertEqual(r_codex_deny.returncode, 2)
+
+            r_ws_deny = call_hook(
+                {"agent_action_name": "pre_run_command", "cwd": str(tmp), "tool_info": {"command_line": "cargo test"}},
+                extra_args=["--agent", "windsurf"],
+            )
+            self.assertEqual(r_ws_deny.returncode, 2)
+
+            # 6. JSON-blocking adapters: Cursor, Gemini CLI, GitHub Copilot
+            r_cursor = call_hook({"command": "pytest -q", "cwd": str(tmp)}, extra_args=["--agent", "cursor"])
+            self.assertEqual(json.loads(r_cursor.stdout)["permission"], "deny")
+
+            r_gem = call_hook(
+                {"tool_name": "run_shell_command", "tool_input": {"command": "go test ./..."}, "cwd": str(tmp)},
+                extra_args=["--agent", "gemini"],
+            )
+            self.assertEqual(json.loads(r_gem.stdout)["decision"], "deny")
+
+            r_cop = call_hook(
+                {"toolName": "bash", "toolArgs": '{"command":"npm test"}', "cwd": str(tmp)},
+                extra_args=["--agent", "copilot"],
+            )
+            self.assertEqual(json.loads(r_cop.stdout)["permissionDecision"], "deny")
 
 
 if __name__ == "__main__":

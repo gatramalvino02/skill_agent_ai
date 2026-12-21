@@ -9,6 +9,7 @@ Zero external dependencies (Python 3 stdlib only).
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ from pathlib import Path
 from typing import Dict, List, Tuple
 
 SKILL_NAME = "skill-agent"
+HOOK_KEY = "skill-agent-kernel"
 MARKER_BEGIN = "<!-- BEGIN Skill Agent -->"
 MARKER_END = "<!-- END Skill Agent -->"
 
@@ -111,16 +113,19 @@ def remove_managed_block(target_file: Path) -> bool:
 
 
 def build_compact_pointer_block(skill_path_hint: str, engine_path_hint: str) -> str:
-    return f"""## Skill Agent — Active Universal Operating Kernel
+    return f"""## Skill Agent — ALWAYS-ON Universal Operating Kernel
 
-Follow all rules in `{skill_path_hint}`:
-0. **Zero-Prompt Project Onboarding**: When invoked on a folder (especially an existing built project), run `python "{engine_path_hint}" onboard .` first so `.ai-records/{{PROJECT_MEMORY,CODEBASE_MAP,BLUEPRINT,ACTIVE_STATE,WORK_LOG,HANDOFF_CAPSULE}}.md` are built automatically at 0 LLM token cost.
-1. **Model Onboarding**: Check `.ai-records/MODELS_REGISTRY.md` (or `~/.skill-agent/MODELS_REGISTRY.md`). If `UNCONFIGURED`, ask ONCE for a **screenshot** (or list) of available models + thinking levels, rank `LIGHT` / `BALANCED` / `HEAVY`, and save.
-2. **100% Prompt Compliance (`R1..Rn`) & Prompt Rescue**: Fulfill every prompt requirement with zero silent skips. Rescue minimal/vague prompts with a 2-line Prompt Upgrade + Best Solution; for new greenfield projects present a **Recommended Default Stack + Choice Matrix**.
-3. **Living `BLUEPRINT.md`**: Keep `.ai-records/BLUEPRINT.md` updated with baseline `[x]` / `[ ] Step 1..N` tier tags + **Proactive AI Value-Add Ideas** (*Quick Wins* & *Phase 2*).
-4. **Dual Execution Modes**: `"gas jalankan step by step"` (1 step + model switch guide) vs `"jalankan sekaligus tanpa membuat kesalahan"` (1 top model recommendation once, then run all steps continuously).
+Apply automatically on **every turn** (do NOT wait for `/skill-agent` or magic phrases). Full kernel: `{skill_path_hint}`.
+
+0. **Smart Project Onboarding**: Run `python "{engine_path_hint}" onboard .` ONLY when `.ai-records/ACTIVE_STATE.md` is missing or user asks to scan (`--force` to rescan). **If the user already gave a task, do NOT stop after onboarding—immediately continue executing the task.**
+1. **Model Onboarding & Proactive Tier Check**: Check `.ai-records/MODELS_REGISTRY.md` (or `~/.skill-agent/MODELS_REGISTRY.md`). If `UNCONFIGURED`, ask ONCE for a **screenshot** (or list) of available models + thinking levels and save via `save-models`. On **every non-trivial task**, state 1 short line recommending `Model | Thinking` before editing (warn once if currently on an under-tiered model).
+2. **100% Prompt Compliance (`R1..Rn`) & Prompt Rescue**: Fulfill every constraint with zero silent skips or `TODO`/stubs. Rescue vague prompts with a 2-line Prompt Upgrade + Best Solution (+ Default Stack & Choice Matrix for new projects). Maintain `.ai-records/BLUEPRINT.md` with `[x]` / `[ ] Step 1..N` tier tags + **Proactive AI Ideas**.
+3. **Dual Execution Modes**: `"gas jalankan step by step"` (1 step + verify + pause + next model switch) vs `"jalankan sekaligus tanpa membuat kesalahan"` (1 top model once, run all steps continuously).
+4. **Mandatory Domain Modules**: Before editing code, **MUST read** the matching `modules/0x-*.md` (UI=`01`, Backend=`02`, Mobile/CLI=`03`, DevOps/Sec=`04`, AI/Data=`05`, Debug/Test=`06`, Docs/Arch=`07`, Multi-Skill=`08`, Light/Bug=`00`, Custom=`99`).
 5. **Safe Multi-Skill Sync & Conflict Mediation**: Harmonize with `.ai-records/LINKED_SKILLS.md` (safety wins -> specificity wins -> concise merge -> 2-line deadlock tie-breaker via `resolve-conflict`).
-6. **Token Economy, `PREP-V` & Zero-Noise Background Runner**: Load `modules/*.md` lazily, run checks via `python "{engine_path_hint}" verify .`, log via `record`, and end with the concise **4-Block Report**."""
+6. **NO RAW VERIFY BYPASS**: After code edits, **MUST** run `python "{engine_path_hint}" verify . --hygiene --track --summary "..." --before "..." --after "..."` instead of bare `pytest`/`unittest`/`tsc`/`npm test` alone. Raw logs stay on disk (`0` LLM tokens).
+7. **4-Block Report + Visible `Rule Receipt`**: End every completed coding/project task with *(1) Ringkasan & Konsep, (2) Before -> After (+ verified), (3) Sudah Dilakukan vs Batasan Agent, (4) Langkah Lanjutan*, **PLUS** this mandatory 1-line proof:
+   `Rule Receipt: Mode=<STEP|ONE_SHOT|DIRECT> | Modules=<loaded or N/A> | ModelCheck=<tier/status> | Verify=<san_engine PASS/FAIL/N/A> | Hygiene=<PASS/FAIL/N/A> | Records=<updated/N/A>`"""
 
 
 def global_targets(home: Path) -> List[Tuple[str, Path]]:
@@ -141,16 +146,244 @@ def global_targets(home: Path) -> List[Tuple[str, Path]]:
     return targets
 
 
-def global_steering_files(home: Path) -> List[Tuple[str, Path]]:
+def global_steering_files(home: Path) -> List[Tuple[str, Path, str]]:
+    """Returns (label, target_path, header_if_new) for all global always-on steering files."""
     return [
-        ("Claude Global CLAUDE.md", home / ".claude" / "CLAUDE.md"),
-        ("Codex Global AGENTS.md", home / ".codex" / "AGENTS.md"),
-        ("OpenCode Global AGENTS.md", home / ".config" / "opencode" / "AGENTS.md"),
-        ("Antigravity Global GEMINI.md", home / ".gemini" / "GEMINI.md"),
+        ("Claude Global CLAUDE.md", home / ".claude" / "CLAUDE.md", ""),
+        ("Codex Global AGENTS.md", home / ".codex" / "AGENTS.md", ""),
+        ("OpenCode Global AGENTS.md", home / ".config" / "opencode" / "AGENTS.md", ""),
+        ("Antigravity Global GEMINI.md", home / ".gemini" / "GEMINI.md", ""),
+        (
+            "Cursor Global Rule",
+            home / ".cursor" / "rules" / f"{SKILL_NAME}.mdc",
+            "---\ndescription: Skill Agent Universal Operating Kernel\nglobs:\nalwaysApply: true\n---",
+        ),
+        (
+            "Windsurf Global Rule",
+            home / ".codeium" / "windsurf" / "rules" / f"{SKILL_NAME}.md",
+            "---\ntrigger: always_on\ndescription: Skill Agent Universal Operating Kernel\n---",
+        ),
+        (
+            "GitHub Copilot Global Instructions",
+            home / ".copilot" / "copilot-instructions.md",
+            "# GitHub Copilot Instructions",
+        ),
     ]
 
 
-def install_global(src_root: Path, sync_global_steering: bool = False) -> Tuple[List[Tuple[str, Path]], List[str]]:
+def _hook_cmd(hub: Path, agent: str) -> str:
+    hook_script = (hub / "scripts" / "sa_hook.py").as_posix()
+    py_exe = "python" if os.name == "nt" else "python3"
+    suffix = "" if agent == "antigravity" else f" --agent {agent}"
+    return f'{py_exe} "{hook_script}"{suffix}'
+
+
+def _load_json_dict(path: Path) -> Dict[str, object]:
+    if not path.exists():
+        return {}
+    try:
+        loaded = json.loads(path.read_text(encoding="utf-8", errors="replace"))
+        return loaded if isinstance(loaded, dict) else {}
+    except json.JSONDecodeError:
+        return {}
+
+
+def _is_sa_hook_entry(entry: object) -> bool:
+    if not isinstance(entry, dict):
+        return False
+    if "sa_hook.py" in str(entry.get("command") or ""):
+        return True
+    hooks_list = entry.get("hooks")
+    if isinstance(hooks_list, list):
+        return any(isinstance(h, dict) and "sa_hook.py" in str(h.get("command") or "") for h in hooks_list)
+    return False
+
+
+def _merge_event_hooks(hooks_file: Path, desired_events: Dict[str, List[Dict[str, object]]], root_version: int | None = None) -> Path:
+    """Safely add/update ONLY Skill Agent hook entries inside a JSON hooks config."""
+    hooks_file.parent.mkdir(parents=True, exist_ok=True)
+    data = _load_json_dict(hooks_file)
+    if root_version is not None:
+        data.setdefault("version", root_version)
+    hooks_obj = data.get("hooks")
+    if not isinstance(hooks_obj, dict):
+        hooks_obj = {}
+    for ev_name, new_items in desired_events.items():
+        existing = hooks_obj.get(ev_name)
+        cleaned = [e for e in existing if not _is_sa_hook_entry(e)] if isinstance(existing, list) else []
+        cleaned.extend(new_items)
+        hooks_obj[ev_name] = cleaned
+    data["hooks"] = hooks_obj
+    hooks_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return hooks_file
+
+
+def _remove_event_hooks(hooks_file: Path) -> bool:
+    """Safely remove ONLY Skill Agent hook entries from a JSON hooks config."""
+    if not hooks_file.exists():
+        return False
+    data = _load_json_dict(hooks_file)
+    hooks_obj = data.get("hooks")
+    if not isinstance(hooks_obj, dict):
+        return False
+    changed = False
+    for ev_name in list(hooks_obj.keys()):
+        items = hooks_obj[ev_name]
+        if isinstance(items, list):
+            filtered = [e for e in items if not _is_sa_hook_entry(e)]
+            if len(filtered) != len(items):
+                changed = True
+                if filtered:
+                    hooks_obj[ev_name] = filtered
+                else:
+                    del hooks_obj[ev_name]
+    if not changed:
+        return False
+    if not hooks_obj:
+        del data["hooks"]
+    only_version = set(data.keys()) <= {"version"}
+    if not data or only_version:
+        hooks_file.unlink()
+    else:
+        hooks_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+    return True
+
+
+def _has_sa_hook(hooks_file: Path) -> bool:
+    if not hooks_file.exists():
+        return False
+    data = _load_json_dict(hooks_file)
+    if HOOK_KEY in data:
+        return True
+    hooks_obj = data.get("hooks")
+    return isinstance(hooks_obj, dict) and any(
+        isinstance(items, list) and any(_is_sa_hook_entry(e) for e in items)
+        for items in hooks_obj.values()
+    )
+
+
+def all_hook_targets(home: Path) -> List[Tuple[str, str, Path]]:
+    return [
+        ("antigravity", "Antigravity Global Hard Hooks", home / ".gemini" / "config" / "hooks.json"),
+        ("claude", "Claude Code Global Hard Hooks", home / ".claude" / "settings.json"),
+        ("codex", "OpenAI Codex Global Hard Hooks", home / ".codex" / "hooks.json"),
+        ("cursor", "Cursor Global Hard Hooks", home / ".cursor" / "hooks.json"),
+        ("windsurf", "Windsurf Global Hard Hooks", home / ".codeium" / "windsurf" / "hooks.json"),
+        ("gemini", "Gemini CLI Global Hard Hooks", home / ".gemini" / "settings.json"),
+        ("copilot", "GitHub Copilot Global Hard Hooks", home / ".copilot" / "hooks" / f"{SKILL_NAME}.json"),
+    ]
+
+
+def upsert_all_global_hooks(home: Path, hub: Path) -> List[Tuple[str, Path]]:
+    results: List[Tuple[str, Path]] = []
+
+    # 1. Antigravity (~/.gemini/config/hooks.json) — 5 native events
+    ag_file = home / ".gemini" / "config" / "hooks.json"
+    ag_file.parent.mkdir(parents=True, exist_ok=True)
+    ag_data = _load_json_dict(ag_file)
+    ag_cmd = _hook_cmd(hub, "antigravity")
+    ag_data[HOOK_KEY] = {
+        "enabled": True,
+        "SessionStart": [{"type": "command", "command": ag_cmd, "timeout": 10}],
+        "PreInvocation": [{"type": "command", "command": ag_cmd, "timeout": 5}],
+        "PreToolUse": [{"matcher": "run_command", "hooks": [{"type": "command", "command": ag_cmd, "timeout": 5}]}],
+        "PostToolUse": [
+            {
+                "matcher": "edit_file|write_file|replace_file_content|write_to_file|multi_replace_file_content|run_command",
+                "hooks": [{"type": "command", "command": ag_cmd, "timeout": 5}],
+            }
+        ],
+        "Stop": [{"type": "command", "command": ag_cmd, "timeout": 5}],
+    }
+    ag_file.write_text(json.dumps(ag_data, indent=2) + "\n", encoding="utf-8")
+    results.append(("Antigravity Global Hard Hooks (5 events)", ag_file))
+
+    # 2. Claude Code (~/.claude/settings.json) — exit-2 blocking protocol
+    cl_cmd = _hook_cmd(hub, "claude")
+    cl_file = _merge_event_hooks(
+        home / ".claude" / "settings.json",
+        {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cl_cmd}]}],
+            "PostToolUse": [{"matcher": "Edit|Write|MultiEdit|Bash", "hooks": [{"type": "command", "command": cl_cmd}]}],
+            "Stop": [{"matcher": "", "hooks": [{"type": "command", "command": cl_cmd}]}],
+        },
+    )
+    results.append(("Claude Code Global Hard Hooks (3 events)", cl_file))
+
+    # 3. OpenAI Codex CLI (~/.codex/hooks.json) — exit-2 blocking protocol
+    cx_cmd = _hook_cmd(hub, "codex")
+    cx_file = _merge_event_hooks(
+        home / ".codex" / "hooks.json",
+        {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cx_cmd}]}],
+            "PostToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": cx_cmd}]}],
+            "Stop": [{"matcher": "", "hooks": [{"type": "command", "command": cx_cmd}]}],
+        },
+    )
+    results.append(("OpenAI Codex Global Hard Hooks (3 events)", cx_file))
+
+    # 4. Cursor (~/.cursor/hooks.json) — version 1, beforeShellExecution
+    cu_file = _merge_event_hooks(
+        home / ".cursor" / "hooks.json",
+        {"beforeShellExecution": [{"command": _hook_cmd(hub, "cursor"), "timeout": 5, "failClosed": False}]},
+        root_version=1,
+    )
+    results.append(("Cursor Global Hard Hooks (beforeShellExecution)", cu_file))
+
+    # 5. Windsurf Cascade (~/.codeium/windsurf/hooks.json) — pre_run_command (exit 2 blocks)
+    ws_file = _merge_event_hooks(
+        home / ".codeium" / "windsurf" / "hooks.json",
+        {"pre_run_command": [{"command": _hook_cmd(hub, "windsurf"), "show_output": True}]},
+    )
+    results.append(("Windsurf Global Hard Hooks (pre_run_command)", ws_file))
+
+    # 6. Gemini CLI (~/.gemini/settings.json) — BeforeTool
+    gm_file = _merge_event_hooks(
+        home / ".gemini" / "settings.json",
+        {
+            "BeforeTool": [
+                {
+                    "matcher": "run_shell_command|shell|Bash",
+                    "hooks": [{"name": HOOK_KEY, "type": "command", "command": _hook_cmd(hub, "gemini"), "timeout": 5000}],
+                }
+            ]
+        },
+    )
+    results.append(("Gemini CLI Global Hard Hooks (BeforeTool)", gm_file))
+
+    # 7. GitHub Copilot (~/.copilot/hooks/skill-agent.json) — preToolUse
+    cp_file = _merge_event_hooks(
+        home / ".copilot" / "hooks" / f"{SKILL_NAME}.json",
+        {"preToolUse": [{"type": "command", "command": _hook_cmd(hub, "copilot"), "timeoutSec": 5}]},
+        root_version=1,
+    )
+    results.append(("GitHub Copilot Global Hard Hooks (preToolUse)", cp_file))
+
+    return results
+
+
+def remove_all_global_hooks(home: Path) -> List[str]:
+    removed: List[str] = []
+    ag_file = home / ".gemini" / "config" / "hooks.json"
+    if ag_file.exists():
+        data = _load_json_dict(ag_file)
+        if HOOK_KEY in data:
+            del data[HOOK_KEY]
+            if not data:
+                ag_file.unlink()
+            else:
+                ag_file.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
+            removed.append(f"Antigravity Global Hard Hooks: {ag_file}")
+
+    for agent_id, label, hfile in all_hook_targets(home):
+        if agent_id == "antigravity":
+            continue
+        if _remove_event_hooks(hfile):
+            removed.append(f"{label}: {hfile}")
+    return removed
+
+
+def install_global(src_root: Path, sync_global_steering: bool = True) -> Tuple[List[Tuple[str, Path]], List[str]]:
     home = global_home_override()
     installed: List[Tuple[str, Path]] = []
     removed_steering: List[str] = []
@@ -172,14 +405,16 @@ def install_global(src_root: Path, sync_global_steering: bool = False) -> Tuple[
         engine_path = (hub / "scripts" / "san_engine.py").as_posix()
         skill_path = (hub / "SKILL.md").as_posix()
         block = build_compact_pointer_block(skill_path, engine_path)
-        for steering_label, steering_file in global_steering_files(home):
-            upsert_managed_block(steering_file, block)
+        for steering_label, steering_file, header in global_steering_files(home):
+            upsert_managed_block(steering_file, block, header_if_new=header)
             installed.append((steering_label, steering_file))
+        installed.extend(upsert_all_global_hooks(home, hub))
     else:
-        # Clean default: explicit on-demand invoke (@skill-agent / /skill-agent / $skill-agent)
-        for steering_label, steering_file in global_steering_files(home):
+        # Explicit opt-out: revert to manual on-demand invoke (@skill-agent / /skill-agent / $skill-agent)
+        for steering_label, steering_file, _header in global_steering_files(home):
             if remove_managed_block(steering_file):
                 removed_steering.append(f"{steering_label}: {steering_file}")
+        removed_steering.extend(remove_all_global_hooks(home))
 
     return installed, removed_steering
 
@@ -355,13 +590,15 @@ def run_doctor(src_root: Path, project_dir: Path | None) -> int:
 
     steering_active = [
         label
-        for label, sf in global_steering_files(home)
+        for label, sf, _header in global_steering_files(home)
         if sf.exists() and MARKER_BEGIN in sf.read_text(encoding="utf-8", errors="ignore")
     ]
+    active_hooks = [agent_id for agent_id, _label, hfile in all_hook_targets(home) if _has_sa_hook(hfile)]
+    hook_summary = f"hooks={len(active_hooks)}/7 ({','.join(active_hooks) if active_hooks else 'none'})"
     if steering_active:
-        print(f"DOCTOR: Activation Mode = ALWAYS-ON ({len(steering_active)} global steering files)")
+        print(f"DOCTOR: Activation Mode = ALWAYS-ON ({len(steering_active)} global steering files | {hook_summary})")
     else:
-        print("DOCTOR: Activation Mode = ON-DEMAND (@skill-agent / /skill-agent / $skill-agent)")
+        print(f"DOCTOR: Activation Mode = ON-DEMAND (@skill-agent / /skill-agent / $skill-agent | {hook_summary})")
 
     g_models = home / ".skill-agent" / "MODELS_REGISTRY.md"
     if g_models.exists() and re.search(
@@ -384,9 +621,10 @@ def run_doctor(src_root: Path, project_dir: Path | None) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Skill Agent Universal Multi-Agent Installer")
-    p.add_argument("--global", dest="do_global", action="store_true", help="One-time global install across all AI agents (on-demand @/$/ invoke by default)")
-    p.add_argument("--always-on", action="store_true", help="Opt-in: inject Skill Agent into global CLAUDE.md / AGENTS.md / GEMINI.md so it runs every turn automatically")
-    p.add_argument("--no-global-steering", action="store_true", help="Deprecated alias (on-demand is now the default)")
+    p.add_argument("--global", dest="do_global", action="store_true", help="One-time global install across all AI agents (ALWAYS-ON by default)")
+    p.add_argument("--always-on", action="store_true", help="Explicitly keep ALWAYS-ON global steering & hooks enabled (default)")
+    p.add_argument("--on-demand", action="store_true", help="Opt-out of ALWAYS-ON: switch back to manual @skill-agent / /skill-agent / $skill-agent invoke")
+    p.add_argument("--no-global-steering", action="store_true", help="Deprecated alias for --on-demand")
     p.add_argument("--project", default="", help="Install workspace adapters into target project directory")
     p.add_argument(
         "--adapters",
@@ -413,7 +651,7 @@ def main() -> int:
         print(f"PACKAGED REPO SKILL -> {dest}")
 
     if args.do_global:
-        want_steering = bool(args.always_on and not args.no_global_steering)
+        want_steering = not bool(args.on_demand or args.no_global_steering)
         installed, removed_steering = install_global(src, sync_global_steering=want_steering)
         mode_lbl = "ALWAYS-ON" if want_steering else "ON-DEMAND (@skill-agent / /skill-agent)"
         print(f"GLOBAL INSTALL COMPLETE [{len(installed)} targets synced | mode={mode_lbl}]:")
