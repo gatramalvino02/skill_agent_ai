@@ -20,12 +20,40 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
+from contextlib import suppress
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+
+IS_WINDOWS = os.name == "nt"
+
+SECRET_PATTERNS = [
+    ("AWS Access Key", re.compile(r"AKIA[0-9A-Z]{16}")),
+    ("Private Key Header", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----")),
+    ("GitHub Token", re.compile(r"\b(?:ghp|gho|ghu|ghs)_[A-Za-z0-9]{20,}\b")),
+    ("OpenAI/API Key Prefix", re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b")),
+    (
+        "Hardcoded Secret Literal",
+        re.compile(
+            r"""(?i)\b(?:api_key|apikey|secret_key|client_secret|access_token|auth_token|private_key)\b\s*[:=]\s*["'][^"'\s]{10,}["']"""
+        ),
+    ),
+]
+DEBUG_PATTERNS = [
+    ("Leftover console.log", re.compile(r"\bconsole\.log\s*\(")),
+    ("Leftover debugger", re.compile(r"(?:^|;)\s*debugger\s*;?(?:\s*(?://|/\*).*)?$")),
+    ("Leftover Python debugger", re.compile(r"\b(?:breakpoint\s*\(|pdb\.set_trace\s*\()")),
+]
+PLACEHOLDER_PATTERNS = [
+    ("Unresolved TODO/FIXME", re.compile(r"\b(?:TODO|FIXME)\b(?:\s*[:(]|\s+[A-Za-z])")),
+    ("Placeholder Copy", re.compile(r"\b(?:Lorem\s+ipsum|John\s+Doe|Acme\s+Corp)\b", re.IGNORECASE)),
+    ("Empty Catch/Except", re.compile(r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}|\bexcept(?:\s+[A-Za-z0-9_., ()]+)?:\s*pass\b")),
+]
 
 ANSI_RE = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
 NOISE_LINE_RE = re.compile(
@@ -258,6 +286,42 @@ def global_hub_dir() -> Path:
 
 def skill_root_dir() -> Path:
     return Path(__file__).resolve().parent.parent
+
+
+def atomic_write_text(path: Path, content: str) -> None:
+    """Write text atomically (temp file -> replace) to prevent corrupted state/memory files."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".san_", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as tf:
+            tf.write(content)
+            tf.flush()
+        os.replace(tmp_name, path)
+    except Exception:
+        with suppress(OSError):
+            os.unlink(tmp_name)
+        raise
+
+
+def kill_process_tree(proc: subprocess.Popen) -> None:
+    try:
+        if IS_WINDOWS:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(proc.pid)],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+        else:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        with suppress(OSError, ProcessLookupError):
+            proc.kill()
+
+
+def clean_major(raw_ver: str) -> str:
+    m = re.search(r"(\d+)(?:\.\d+)?", str(raw_ver or ""))
+    return m.group(1) if m else ""
 
 
 def estimate_tokens(text: str) -> int:
@@ -525,9 +589,11 @@ def detect_manifests_and_stack(cwd: Path, rel_paths: List[str]) -> Dict[str, Any
             deps = pkg.get("dependencies", {}) or {}
             dev_deps = pkg.get("devDependencies", {}) or {}
             all_deps = {**deps, **dev_deps}
-            for k in all_deps.keys():
+            for k, v in all_deps.items():
                 if k in FRAMEWORK_SIGNATURES:
-                    add_fw(FRAMEWORK_SIGNATURES[k])
+                    mj = clean_major(v)
+                    label = FRAMEWORK_SIGNATURES[k]
+                    add_fw(f"{label} {mj}" if mj and k in {"next", "react", "vue", "nuxt", "svelte", "tailwindcss", "prisma", "express", "fastify", "zod", "vite"} else label)
             if (cwd / "tsconfig.json").exists() or "typescript" in all_deps:
                 add_fw("TypeScript")
             stack["scripts"] = {k: str(v)[:80] for k, v in (pkg.get("scripts", {}) or {}).items()}
@@ -1206,38 +1272,59 @@ updated_at: {today_str()}
 
 def run_single_command(cmd: str, cwd: Path, timeout: int) -> Dict[str, Any]:
     start = time.perf_counter()
+    env = os.environ.copy()
+    env["CI"] = "true"
+    env["NO_COLOR"] = "1"
+    env["FORCE_COLOR"] = "0"
+    kwargs: Dict[str, Any] = {
+        "cwd": str(cwd),
+        "shell": True,
+        "env": env,
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+    if IS_WINDOWS:
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+    else:
+        kwargs["start_new_session"] = True
+
     try:
-        proc = subprocess.run(
-            cmd,
-            cwd=str(cwd),
-            shell=True,
-            capture_output=True,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=timeout,
-        )
+        proc = subprocess.Popen(cmd, **kwargs)
+    except Exception as exc:
         elapsed = round(time.perf_counter() - start, 2)
-        combined = (proc.stdout or "") + ("\n" + proc.stderr if proc.stderr else "")
         return {
             "cmd": cmd,
-            "returncode": proc.returncode,
+            "returncode": 127,
             "elapsed": elapsed,
-            "output": combined,
+            "output": f"Failed to launch command: {exc}",
             "timed_out": False,
         }
-    except subprocess.TimeoutExpired as exc:
+
+    try:
+        out, _ = proc.communicate(timeout=timeout)
         elapsed = round(time.perf_counter() - start, 2)
-        out = ""
-        if exc.stdout:
-            out += exc.stdout.decode("utf-8", "replace") if isinstance(exc.stdout, bytes) else exc.stdout
-        if exc.stderr:
-            out += "\n" + (exc.stderr.decode("utf-8", "replace") if isinstance(exc.stderr, bytes) else exc.stderr)
+        return {
+            "cmd": cmd,
+            "returncode": proc.returncode or 0,
+            "elapsed": elapsed,
+            "output": out or "",
+            "timed_out": False,
+        }
+    except subprocess.TimeoutExpired:
+        kill_process_tree(proc)
+        try:
+            out, _ = proc.communicate(timeout=2)
+        except Exception:
+            out = ""
+        elapsed = round(time.perf_counter() - start, 2)
         return {
             "cmd": cmd,
             "returncode": 124,
             "elapsed": elapsed,
-            "output": out + f"\nTIMEOUT after {timeout}s",
+            "output": (out or "") + f"\nTIMEOUT after {timeout}s (process tree terminated)",
             "timed_out": True,
         }
 
@@ -1380,10 +1467,324 @@ def detect_verify_commands(cwd: Path, tier: int) -> List[str]:
     return cmds
 
 
+def _is_ignored_hygiene_path(rel_posix: str) -> bool:
+    low = rel_posix.lower().replace("\\", "/")
+    name = Path(low).name
+    if low.startswith((".ai-records/", ".agents/", ".claude/", ".codex/", ".opencode/", "skills/")):
+        return True
+    if low.endswith(".md"):
+        return True
+    if name.startswith("test_") or ".test." in name or ".spec." in name or "/tests/" in f"/{low}":
+        return True
+    return False
+
+
+def _git_has_head(cwd: Path) -> bool:
+    return (
+        subprocess.run(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=str(cwd),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        ).returncode
+        == 0
+    )
+
+
+def _git_added_lines(cwd: Path) -> List[Tuple[str, int, str]]:
+    results: List[Tuple[str, int, str]] = []
+    diff_cmd = ["git", "diff", "--unified=0"] + (["HEAD"] if _git_has_head(cwd) else [])
+    diff_res = subprocess.run(
+        diff_cmd,
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    current_file = ""
+    current_line = 0
+    for raw in diff_res.stdout.splitlines():
+        if raw.startswith("+++ b/"):
+            current_file = raw[6:].strip()
+            continue
+        if raw.startswith("@@ "):
+            m = re.search(r"\+(\d+)(?:,\d+)?", raw)
+            current_line = int(m.group(1)) if m else 1
+            continue
+        if raw.startswith("+") and not raw.startswith("+++"):
+            if current_file and not _is_ignored_hygiene_path(current_file):
+                results.append((current_file, current_line, raw[1:]))
+            current_line += 1
+
+    untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    for rel in untracked.stdout.splitlines():
+        rel_clean = rel.strip().replace("\\", "/")
+        if not rel_clean or _is_ignored_hygiene_path(rel_clean):
+            continue
+        full = cwd / rel_clean
+        if not full.is_file() or is_ignored_file(full) or is_secret_file(full.name) or full.stat().st_size > 200_000:
+            continue
+        for lineno, text in enumerate(full.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+            results.append((rel_clean, lineno, text))
+    return results
+
+
+def run_hygiene_check(cwd: Path, explicit_files: Optional[List[str]] = None) -> int:
+    lines_to_scan: List[Tuple[str, int, str]] = []
+    if explicit_files:
+        for f in explicit_files:
+            p = (cwd / f).resolve()
+            if p.is_file():
+                rel = p.relative_to(cwd).as_posix()
+                if _is_ignored_hygiene_path(rel) or is_secret_file(p.name):
+                    continue
+                for lineno, text in enumerate(p.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+                    lines_to_scan.append((rel, lineno, text))
+    elif (cwd / ".git").exists():
+        lines_to_scan = _git_added_lines(cwd)
+    else:
+        rel_files, _ = collect_project_files(cwd, max_files=300)
+        for rel, full in rel_files:
+            if _is_ignored_hygiene_path(rel) or is_secret_file(full.name):
+                continue
+            if full.stat().st_size > 200_000:
+                continue
+            for lineno, text in enumerate(full.read_text(encoding="utf-8", errors="ignore").splitlines(), start=1):
+                lines_to_scan.append((rel, lineno, text))
+
+    findings: List[str] = []
+    for i, (rel, lineno, text) in enumerate(lines_to_scan):
+        for label, pat in SECRET_PATTERNS:
+            if pat.search(text):
+                findings.append(f"{rel}:L{lineno} | {label}: ***REDACTED***")
+        for label, pat in DEBUG_PATTERNS + PLACEHOLDER_PATTERNS:
+            if pat.search(text):
+                findings.append(f"{rel}:L{lineno} | {label}: `{text.strip()[:60]}`")
+        # Catch multi-line empty Python except:\n    pass & JS catch (...) {\n}
+        if i + 1 < len(lines_to_scan):
+            n_rel, n_lineno, n_text = lines_to_scan[i + 1]
+            if n_rel == rel and n_lineno == lineno + 1:
+                if re.match(r"^\s*except\b[^:]*:\s*$", text) and re.match(r"^\s*pass\s*(?:#.*)?$", n_text):
+                    findings.append(f"{rel}:L{lineno} | Empty Catch/Except: `{text.strip()} pass`")
+                elif re.match(r"^\s*\}?\s*catch\s*(?:\([^)]*\))?\s*\{\s*$", text) and re.match(r"^\s*\}\s*$", n_text):
+                    findings.append(f"{rel}:L{lineno} | Empty Catch/Except: `{text.strip()} }}`")
+
+    if findings:
+        print(f"HYGIENE FAIL [{len(findings)} issue(s)]:")
+        for item in findings[:15]:
+            print(f"  - {item}")
+        return 1
+    print("HYGIENE PASS [0 secrets, debug leftovers, TODOs, placeholders, or empty catches]")
+    return 0
+
+
+def run_diff_budget_check(cwd: Path, max_files: int = 3, max_lines: int = 150) -> int:
+    if not (cwd / ".git").exists():
+        print("DIFF_BUDGET SKIP [not a git repository]")
+        return 0
+    cmd = ["git", "diff", "--numstat"] + (["HEAD"] if _git_has_head(cwd) else [])
+    res = subprocess.run(
+        cmd,
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    touched_files = 0
+    total_changed_lines = 0
+    for ln in res.stdout.splitlines():
+        parts = ln.split("\t")
+        if len(parts) < 3:
+            continue
+        rel = parts[2].strip().replace("\\", "/")
+        if rel.startswith((".ai-records/", ".agents/")):
+            continue
+        touched_files += 1
+        adds = int(parts[0]) if parts[0].isdigit() else 0
+        dels = int(parts[1]) if parts[1].isdigit() else 0
+        total_changed_lines += adds + dels
+
+    untracked = subprocess.run(
+        ["git", "ls-files", "--others", "--exclude-standard"],
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    for rel in untracked.stdout.splitlines():
+        rel_clean = rel.strip().replace("\\", "/")
+        if not rel_clean or rel_clean.startswith((".ai-records/", ".agents/")):
+            continue
+        full = cwd / rel_clean
+        if full.is_file() and not is_ignored_file(full):
+            touched_files += 1
+            total_changed_lines += len(full.read_text(encoding="utf-8", errors="ignore").splitlines())
+
+    if touched_files > max_files or total_changed_lines > max_lines:
+        print(
+            f"DIFF_BUDGET OVER [{touched_files}/{max_files} files, {total_changed_lines}/{max_lines} lines -> escalate to BUILD/BLUEPRINT]"
+        )
+        return 1
+    print(f"DIFF_BUDGET PASS [{touched_files}/{max_files} files, {total_changed_lines}/{max_lines} lines]")
+    return 0
+
+
+def cmd_hygiene(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    explicit = [f.strip() for f in args.files.split(",") if f.strip()] if args.files else None
+    return run_hygiene_check(cwd, explicit)
+
+
+def cmd_diff_budget(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    return run_diff_budget_check(cwd, args.max_files, args.max_lines)
+
+
+def cmd_find(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    q = args.query.strip().lower()
+    if not q:
+        print("FIND ERROR: empty query")
+        return 1
+    rec = cwd / ".ai-records"
+    targets = [rec / "CODEBASE_MAP.md", rec / "PROJECT_MEMORY.md"]
+    hits: List[str] = []
+    for t in targets:
+        if not t.exists():
+            continue
+        for ln in t.read_text(encoding="utf-8", errors="ignore").splitlines():
+            if q in ln.lower() and not ln.startswith("#"):
+                hits.append(f"[{t.name}] {ln.strip()[:160]}")
+                if len(hits) >= args.limit:
+                    break
+        if len(hits) >= args.limit:
+            break
+    if not hits:
+        print(f"FIND [{args.query}]: 0 matches (run `san_engine.py onboard .` first if not scanned)")
+        return 0
+    print(f"FIND [{args.query}] ({len(hits)} hit(s)):")
+    for h in hits:
+        print(f"  {h}")
+    return 0
+
+
+def cmd_find_history(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    q = args.query.strip().lower()
+    if not q:
+        print("FIND_HISTORY ERROR: empty query")
+        return 1
+    rec = cwd / ".ai-records"
+    hits: List[str] = []
+    for name in ("WORK_LOG.md", "MISTAKES_GUARD.md", "MISTAKES_ARCHIVE.md"):
+        t = rec / name
+        if not t.exists():
+            continue
+        for idx, ln in enumerate(t.read_text(encoding="utf-8", errors="ignore").splitlines(), 1):
+            if q in ln.lower():
+                hits.append(f"[{name}:L{idx}] {ln.strip()[:160]}")
+                if len(hits) >= args.limit:
+                    break
+        if len(hits) >= args.limit:
+            break
+    if not hits:
+        print(f"FIND_HISTORY [{args.query}]: 0 matches")
+        return 0
+    print(f"FIND_HISTORY [{args.query}] ({len(hits)} hit(s)):")
+    for h in hits:
+        print(f"  {h}")
+    return 0
+
+
+def cmd_prune(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    rec = ensure_records_dir(cwd)
+    mg = rec / "MISTAKES_GUARD.md"
+    arch = rec / "MISTAKES_ARCHIVE.md"
+    archived_count = 0
+
+    if mg.exists():
+        lines = mg.read_text(encoding="utf-8", errors="ignore").splitlines()
+        headers = [ln for ln in lines if not ln.lstrip().startswith("- ")]
+        rules = [ln for ln in lines if ln.lstrip().startswith("- ")]
+        if len(rules) > args.max_mistakes:
+            keep = rules[-args.max_mistakes :]
+            overflow = rules[: len(rules) - args.max_mistakes]
+            archived_count = len(overflow)
+            prev_arch = arch.read_text(encoding="utf-8", errors="ignore") if arch.exists() else "# MISTAKES_ARCHIVE.md\n"
+            atomic_write_text(
+                arch,
+                prev_arch.rstrip() + f"\n\n## Archived {today_str()}\n" + "\n".join(overflow) + "\n",
+            )
+            atomic_write_text(mg, "\n".join(headers).rstrip() + "\n\n" + "\n".join(keep) + "\n")
+
+    active_trimmed = False
+    active_p = rec / "ACTIVE_STATE.md"
+    if active_p.exists():
+        a_lines = active_p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        if len(a_lines) > 35:
+            atomic_write_text(active_p, "\n".join(a_lines[:35]) + "\n")
+            active_trimmed = True
+
+    print(f"PRUNE OK [archived_mistakes={archived_count} | max={args.max_mistakes} | active_trimmed={active_trimmed}]")
+    return 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     cwd = Path(args.cwd).resolve()
     cmds = detect_verify_commands(cwd, args.tier)
-    return execute_parallel_commands(cwd, cmds, args.timeout)
+    rc = execute_parallel_commands(cwd, cmds, args.timeout)
+    if rc != 0:
+        return rc
+
+    if args.hygiene:
+        explicit = [f.strip() for f in args.files.split(",") if f.strip()] if args.files else None
+        h_rc = run_hygiene_check(cwd, explicit)
+        if h_rc != 0:
+            return h_rc
+
+    if args.diff_budget:
+        d_rc = run_diff_budget_check(cwd, args.max_files, args.max_lines)
+        if d_rc != 0:
+            return d_rc
+
+    if args.track:
+        summary = args.summary.strip() or f"Verified changes (tier {args.tier})"
+        rec_ns = argparse.Namespace(
+            cwd=str(cwd),
+            summary=summary,
+            before=args.before or "Previous workspace state",
+            after=args.after or summary,
+            verified=f"PASS (tier {args.tier}" + (" + hygiene" if args.hygiene else "") + ")",
+            limits=args.limits,
+            phase=args.phase,
+            mode=args.mode,
+            step=args.step,
+            check_step=args.check_step,
+            next=args.next,
+        )
+        cmd_record(rec_ns)
+
+    return 0
 
 
 def cmd_bg_worker(args: argparse.Namespace) -> int:
@@ -1855,11 +2256,54 @@ def build_parser() -> argparse.ArgumentParser:
     p_par.add_argument("commands", nargs="+")
     p_par.set_defaults(func=cmd_run_parallel)
 
-    p_ver = sub.add_parser("verify", help="Auto-detect stack and run parallel near-zero-token verification")
+    p_ver = sub.add_parser("verify", help="1-roundtrip parallel verification + optional hygiene, diff-budget, and auto-record")
     p_ver.add_argument("cwd", nargs="?", default=".")
     p_ver.add_argument("--tier", type=int, choices=[1, 2], default=1)
     p_ver.add_argument("--timeout", type=int, default=120)
+    p_ver.add_argument("--hygiene", action="store_true", help="Also run secret/debug/TODO/empty-catch hygiene scan")
+    p_ver.add_argument("--files", default="", help="Optional comma-separated file list for --hygiene")
+    p_ver.add_argument("--diff-budget", action="store_true", help="Also enforce surgical diff-budget limit")
+    p_ver.add_argument("--max-files", type=int, default=3)
+    p_ver.add_argument("--max-lines", type=int, default=150)
+    p_ver.add_argument("--track", action="store_true", help="Auto-record passing run into .ai-records/")
+    p_ver.add_argument("--summary", default="")
+    p_ver.add_argument("--before", default="")
+    p_ver.add_argument("--after", default="")
+    p_ver.add_argument("--limits", default="None outside workspace scope")
+    p_ver.add_argument("--phase", default="BUILD")
+    p_ver.add_argument("--mode", default="UNSET")
+    p_ver.add_argument("--step", default="Ad-hoc")
+    p_ver.add_argument("--check-step", default="")
+    p_ver.add_argument("--next", default="Await next user prompt")
     p_ver.set_defaults(func=cmd_verify)
+
+    p_hyg = sub.add_parser("hygiene", help="Scan diff/files for leaked secrets, debug leftovers, TODOs, placeholders, and empty catches")
+    p_hyg.add_argument("cwd", nargs="?", default=".")
+    p_hyg.add_argument("--files", default="")
+    p_hyg.set_defaults(func=cmd_hygiene)
+
+    p_db = sub.add_parser("diff-budget", help="Check whether uncommitted changes fit SURGICAL limits")
+    p_db.add_argument("cwd", nargs="?", default=".")
+    p_db.add_argument("--max-files", type=int, default=3)
+    p_db.add_argument("--max-lines", type=int, default=150)
+    p_db.set_defaults(func=cmd_diff_budget)
+
+    p_find = sub.add_parser("find", help="Fast token-frugal search across CODEBASE_MAP.md & PROJECT_MEMORY.md")
+    p_find.add_argument("--cwd", default=".")
+    p_find.add_argument("--limit", type=int, default=20)
+    p_find.add_argument("query")
+    p_find.set_defaults(func=cmd_find)
+
+    p_fh = sub.add_parser("find-history", help="Fast search across WORK_LOG.md & MISTAKES_GUARD.md")
+    p_fh.add_argument("--cwd", default=".")
+    p_fh.add_argument("--limit", type=int, default=20)
+    p_fh.add_argument("query")
+    p_fh.set_defaults(func=cmd_find_history)
+
+    p_pr = sub.add_parser("prune", help="Archive old MISTAKES_GUARD rules and keep ACTIVE_STATE <= 35 lines")
+    p_pr.add_argument("--cwd", default=".")
+    p_pr.add_argument("--max-mistakes", type=int, default=30)
+    p_pr.set_defaults(func=cmd_prune)
 
     p_bg = sub.add_parser("run-bg", help="Run detached background process with zero polling token waste")
     p_bg.add_argument("--cwd", default=".")

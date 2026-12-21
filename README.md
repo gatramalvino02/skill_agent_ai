@@ -6,6 +6,7 @@
 - **Panduan Pemakaian Lengkap (Bahasa Indonesia)**: [**`PANDUAN_PENGGUNAAN.md`**](./PANDUAN_PENGGUNAAN.md) *(Cukup Sekali Install Global vs Per-Project, Cara Pakai Step-by-Step & Sekaligus)*
 - **Global Open-Source Benchmark Synthesis**: [**`docs/GLOBAL_BENCHMARK_MATRIX.md`**](./docs/GLOBAL_BENCHMARK_MATRIX.md)
 - **Web / Chat Copy-Paste Capsule**: [**`PORTABLE_CAPSULE.md`**](./PORTABLE_CAPSULE.md)
+- **Old vs New Audit (`skill_agent_ai` -> `v2.0`)**: [**`docs/OLD_VS_NEW_COMPARISON.md`**](./docs/OLD_VS_NEW_COMPARISON.md)
 
 ---
 
@@ -121,6 +122,18 @@ python scripts/san_engine.py resolve-conflict --cwd . --skills "tdd-skill vs ski
 
 # Atomically record Before->After + check off Blueprint step
 python scripts/san_engine.py record --cwd . --summary "Added JWT auth" --before "Open routes" --after "Protected RBAC routes" --check-step 2
+
+# 1-roundtrip verify + secret/debug/TODO hygiene + surgical diff-budget + auto-record
+python scripts/san_engine.py verify . --hygiene --diff-budget --track --summary "Fixed auth guard" --before "Bypassed RBAC" --after "Enforced RBAC"
+
+# Fast zero-read memory search & mistake rotation
+python scripts/san_engine.py find "orders"
+python scripts/san_engine.py find-history "auth"
+python scripts/san_engine.py prune --max-mistakes 30
+
+# Standalone hygiene & diff-budget gates
+python scripts/san_engine.py hygiene .
+python scripts/san_engine.py diff-budget . --max-files 3 --max-lines 150
 
 # View cumulative CLI tokens saved
 python scripts/san_engine.py stats --cwd .

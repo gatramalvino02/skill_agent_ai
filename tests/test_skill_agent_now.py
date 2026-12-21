@@ -383,6 +383,108 @@ class TestSkillAgentNow(unittest.TestCase):
             self.assertIn("cached=MISS", r3.stdout)
             self.assertIn("blueprint=KEPT_EXISTING", r3.stdout)
             self.assertIn("My custom plan", (proj / ".ai-records" / "BLUEPRINT.md").read_text(encoding="utf-8"))
+            self.assertIn("Next.js 15", r3.stdout)
+
+    def test_12_hygiene_secret_redaction_and_diff_budget(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "hyg_app"
+            proj.mkdir()
+            subprocess.run(["git", "init", "-b", "main"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "config", "user.name", "T"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@e.com"], cwd=str(proj), capture_output=True)
+            (proj / "clean.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+            subprocess.run(["git", "add", "clean.py"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=str(proj), capture_output=True)
+
+            # Clean repo passes both hygiene & diff-budget
+            self.assertEqual(run_py(ENGINE, ["hygiene", str(proj)]).returncode, 0)
+            self.assertEqual(run_py(ENGINE, ["diff-budget", str(proj), "--max-files", "2", "--max-lines", "20"]).returncode, 0)
+
+            # Dirty file triggers secret redaction, debug, TODO, placeholder, empty except
+            fake_secret = "sk-1234567890abcdefghijklmnop"
+            (proj / "bad.py").write_text(
+                f'KEY = "{fake_secret}"\n'
+                "# TODO: fix later\n"
+                "def oops():\n"
+                "    try:\n"
+                "        return 'Lorem ipsum'\n"
+                "    except Exception:\n"
+                "        pass\n",
+                encoding="utf-8",
+            )
+            r_hyg = run_py(ENGINE, ["hygiene", str(proj)])
+            self.assertNotEqual(r_hyg.returncode, 0)
+            self.assertIn("***REDACTED***", r_hyg.stdout)
+            self.assertNotIn(fake_secret, r_hyg.stdout)
+            self.assertIn("TODO", r_hyg.stdout)
+            self.assertIn("Placeholder Copy", r_hyg.stdout)
+            self.assertIn("Empty Catch/Except", r_hyg.stdout)
+
+            # Diff budget fails when exceeding limit
+            for i in range(4):
+                (proj / f"extra_{i}.py").write_text("x = 1\n", encoding="utf-8")
+            r_db = run_py(ENGINE, ["diff-budget", str(proj), "--max-files", "3", "--max-lines", "150"])
+            self.assertNotEqual(r_db.returncode, 0)
+            self.assertIn("DIFF_BUDGET OVER", r_db.stdout)
+
+    def test_13_find_find_history_and_prune(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "search_app"
+            (proj / "api").mkdir(parents=True)
+            (proj / "api" / "orders.py").write_text("def list_orders():\n    return []\n", encoding="utf-8")
+            env = {"SAN_GLOBAL_HOME": str(Path(tmp) / "ghub")}
+            run_py(ENGINE, ["onboard", "--cwd", str(proj)], env=env)
+
+            r_find = run_py(ENGINE, ["find", "--cwd", str(proj), "list_orders"])
+            self.assertEqual(r_find.returncode, 0)
+            self.assertIn("orders.py", r_find.stdout)
+
+            r_fh = run_py(ENGINE, ["find-history", "--cwd", str(proj), "onboarded"])
+            self.assertEqual(r_fh.returncode, 0)
+            self.assertIn("WORK_LOG.md", r_fh.stdout)
+
+            # Populate 35 mistake rules and verify prune rotates oldest 5 into MISTAKES_ARCHIVE.md
+            mg = proj / ".ai-records" / "MISTAKES_GUARD.md"
+            rules = "\n".join(f"- [Rule {i}] Sample lesson {i}" for i in range(1, 36))
+            mg.write_text(f"# MISTAKES_GUARD.md\n\n{rules}\n", encoding="utf-8")
+            r_pr = run_py(ENGINE, ["prune", "--cwd", str(proj), "--max-mistakes", "30"])
+            self.assertEqual(r_pr.returncode, 0)
+            self.assertIn("archived_mistakes=5", r_pr.stdout)
+            self.assertIn("Rule 1", (proj / ".ai-records" / "MISTAKES_ARCHIVE.md").read_text(encoding="utf-8"))
+            self.assertIn("Rule 35", mg.read_text(encoding="utf-8"))
+            self.assertNotIn("Rule 1]", mg.read_text(encoding="utf-8"))
+
+    def test_14_one_roundtrip_verify_hygiene_track(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            proj = Path(tmp) / "one_trip"
+            proj.mkdir()
+            (proj / "app.py").write_text("def double(x):\n    return x * 2\n", encoding="utf-8")
+            (proj / "test_app.py").write_text(
+                "import unittest\nfrom app import double\nclass T(unittest.TestCase):\n    def test_d(self):\n        self.assertEqual(double(3), 6)\n",
+                encoding="utf-8",
+            )
+            env = {"SAN_GLOBAL_HOME": str(Path(tmp) / "ghub")}
+            res = run_py(
+                ENGINE,
+                [
+                    "verify",
+                    str(proj),
+                    "--hygiene",
+                    "--track",
+                    "--summary",
+                    "Added double helper",
+                    "--before",
+                    "Empty",
+                    "--after",
+                    "Tested double()",
+                ],
+                env=env,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertIn("PASS [", res.stdout)
+            self.assertIn("HYGIENE PASS", res.stdout)
+            self.assertIn("RECORDED OK", res.stdout)
+            self.assertIn("Added double helper", (proj / ".ai-records" / "WORK_LOG.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

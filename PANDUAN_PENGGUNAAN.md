@@ -11,7 +11,7 @@
 ## Bagian 1 — Cara Pasang (Pilih Sesuai Kondisimu)
 
 ### Kondisi 1: Windows (Punya Git & Python)
-Buka **PowerShell**, lalu *copy-paste* 3 baris ini:
+Buka **PowerShell**, lalu *copy-paste* 3 baris ini (atau jalankan `.\install.ps1`):
 ```powershell
 git clone https://github.com/gatramalvino02/SKILL-AGENT-NOW.git
 cd SKILL-AGENT-NOW
@@ -151,8 +151,15 @@ python "~/.skill-agent-now/scripts/install_universal.py" --doctor
 # Scan / onboard ulang project lama secara paksa
 python "~/.skill-agent-now/scripts/san_engine.py" onboard . --force
 
-# Tes/lint/build paralel versi irit token
-python "~/.skill-agent-now/scripts/san_engine.py" verify .
+# Verifikasi paralel + cek secret/debug/TODO + auto-record sekaligus (1 perintah!)
+python "~/.skill-agent-now/scripts/san_engine.py" verify . --hygiene --track --summary "Deskripsi singkat"
+
+# Cari cepat di peta project / riwayat kerja (tanpa baca semua file)
+python "~/.skill-agent-now/scripts/san_engine.py" find "login"
+python "~/.skill-agent-now/scripts/san_engine.py" find-history "error"
+
+# Rapikan aturan MISTAKES_GUARD yang terlalu panjang
+python "~/.skill-agent-now/scripts/san_engine.py" prune
 
 # Cek total token yang berhasil dihemat
 python "~/.skill-agent-now/scripts/san_engine.py" stats --cwd .
