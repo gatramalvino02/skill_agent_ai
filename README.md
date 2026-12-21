@@ -13,21 +13,20 @@
 
 ```mermaid
 flowchart TD
-    U["User Prompt (Detailed or Minimal)"] --> K["SKILL.md / AGENTS.md Kernel (~1.2k Tokens)"]
-    K --> M{"MODELS_REGISTRY.md Configured?"}
-    M -- "No (First Run)" --> S["Ask Once for Model Screenshot -> Classify LIGHT / BALANCED / HEAVY"]
-    S --> R["Prompt Compliance Ledger (R1..Rn) & Prompt Optimizer"]
-    M -- "Yes (Auto-Remembered)" --> R
-    R --> G{"New Project / Brainstorming?"}
-    G -- "Yes" --> B["Stack Discovery Matrix -> Living BLUEPRINT.md + Proactive AI Ideas"]
-    G -- "No (Direct Task)" --> E{"Execution Branch"}
-    B --> E
+    U["Invoke @skill-agent-now / /skill-agent-now / $skill-agent-now"] --> O["san_engine.py onboard . (0 LLM Token Scan)"]
+    O --> T{"Empty Folder or Existing Project?"}
+    T -- "Existing (BROWNFIELD)" --> PM["Auto-Build PROJECT_MEMORY, CODEBASE_MAP, BLUEPRINT [x], WORK_LOG & HANDOFF_CAPSULE"]
+    T -- "Empty (GREENFIELD)" --> B["Prompt Rescue + Stack Matrix -> Living BLUEPRINT.md + Proactive AI Ideas"]
+    PM --> M{"MODELS_REGISTRY Configured?"}
+    B --> M
+    M -- "No (First Run)" --> S["Ask Once for Model Screenshot -> LIGHT / BALANCED / HEAVY"]
+    S --> E{"Execution Branch"}
+    M -- "Yes (Auto-Remembered)" --> E
     E -- "gas jalankan step by step" --> E1["Run 1 Step -> Verify -> Recommend Exact Model + Thinking Switch"]
     E -- "jalankan sekaligus tanpa membuat kesalahan" --> E2["Recommend 1 Top Model Once -> Run All Steps 1..N Continuously"]
     E1 --> V["PREP-V Cognitive Guard + san_engine.py Parallel Zero-Noise Runner"]
     E2 --> V
-    V --> L[".ai-records/ (ACTIVE_STATE, WORK_LOG, MISTAKES_GUARD, LINKED_SKILLS)"]
-    L --> O["Concise 4-Block Report (Summary & Concept | Before->After | Done vs Limits | Next)"]
+    V --> O2["Concise 4-Block Report (Summary & Concept | Before->After | Done vs Limits | Next)"]
 ```
 
 ---
@@ -52,7 +51,7 @@ flowchart TD
 
 ## One-Time Global Installation (Recommended)
 
-> **Install ONCE (`--global`)** — works automatically across your new and existing projects without re-downloading from GitHub, and activates **automatically on every turn** without needing to repeat `/skill-agent-now` or `@skill-agent-now` on every prompt!
+> **Install ONCE (`--global`)** — then simply invoke **`@skill-agent-now`**, **`/skill-agent-now`**, or **`$skill-agent-now`** (zero extra prompting needed!). On **existing projects**, it auto-scans the entire codebase, routes, DB schema, symbols, & git history into `.ai-records/` at **0 LLM token cost**. *(Want always-on mode? Pass `--always-on`.)*
 
 ```bash
 git clone https://github.com/gatramalvino02/SKILL-AGENT-NOW.git
@@ -97,6 +96,10 @@ Copy the capsule inside [**`PORTABLE_CAPSULE.md`**](./PORTABLE_CAPSULE.md) into 
 Zero external dependencies (Python 3.8+ standard library, Windows/macOS/Linux):
 
 ```bash
+# Zero-prompt deep auto-onboarding for existing projects (or GREENFIELD check for empty folders)
+python scripts/san_engine.py onboard .
+python scripts/san_engine.py onboard . --force   # ignore fingerprint cache & rescan
+
 # Initialize .ai-records/ (auto-inherits global MODELS_REGISTRY.md & syncs sibling skills)
 python scripts/san_engine.py init --cwd .
 

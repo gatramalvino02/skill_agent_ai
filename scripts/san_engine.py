@@ -12,8 +12,10 @@ Zero-dependency Python 3 stdlib toolkit for:
 from __future__ import annotations
 
 import argparse
+import ast
 import concurrent.futures
 import datetime as dt
+import hashlib
 import json
 import os
 import re
@@ -21,6 +23,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections import Counter
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -49,13 +52,193 @@ IGNORE_DIRS = {
     "build",
     ".next",
     ".nuxt",
+    ".svelte-kit",
+    ".turbo",
+    ".cache",
+    "coverage",
     "venv",
     ".venv",
+    "env",
     "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
     "target",
     "vendor",
+    "bin",
+    "obj",
+    "out",
+    ".idea",
+    ".vscode",
+    ".gradle",
+    "Pods",
+    ".dart_tool",
     ".ai-records",
 }
+
+BINARY_EXTS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".bmp", ".svgz",
+    ".mp3", ".mp4", ".wav", ".ogg", ".webm", ".avi", ".mov",
+    ".zip", ".tar", ".gz", ".rar", ".7z", ".whl", ".jar", ".war",
+    ".exe", ".dll", ".so", ".dylib", ".bin", ".o", ".a", ".class", ".pyc", ".pyo",
+    ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+    ".ttf", ".otf", ".woff", ".woff2", ".eot",
+    ".sqlite", ".sqlite3", ".db", ".lockb", ".parquet",
+}
+
+LOCK_FILES = {
+    "package-lock.json",
+    "yarn.lock",
+    "pnpm-lock.yaml",
+    "bun.lock",
+    "bun.lockb",
+    "poetry.lock",
+    "pipfile.lock",
+    "cargo.lock",
+    "composer.lock",
+    "gemfile.lock",
+    "go.sum",
+    "pubspec.lock",
+}
+
+CODE_LANG_MAP = {
+    ".py": "Python",
+    ".ts": "TypeScript",
+    ".tsx": "TypeScript/React",
+    ".js": "JavaScript",
+    ".jsx": "JavaScript/React",
+    ".mjs": "JavaScript",
+    ".cjs": "JavaScript",
+    ".go": "Go",
+    ".rs": "Rust",
+    ".java": "Java",
+    ".kt": "Kotlin",
+    ".kts": "Kotlin",
+    ".cs": "C#",
+    ".cpp": "C++",
+    ".cc": "C++",
+    ".c": "C",
+    ".h": "C/C++ Header",
+    ".hpp": "C++ Header",
+    ".php": "PHP",
+    ".rb": "Ruby",
+    ".swift": "Swift",
+    ".dart": "Dart",
+    ".vue": "Vue",
+    ".svelte": "Svelte",
+    ".astro": "Astro",
+    ".html": "HTML",
+    ".htm": "HTML",
+    ".css": "CSS",
+    ".scss": "SCSS",
+    ".sass": "SASS",
+    ".less": "LESS",
+    ".sql": "SQL",
+    ".prisma": "Prisma",
+    ".graphql": "GraphQL",
+    ".gql": "GraphQL",
+    ".sh": "Shell",
+    ".ps1": "PowerShell",
+    ".bat": "Batch",
+    ".yml": "YAML",
+    ".yaml": "YAML",
+    ".toml": "TOML",
+    ".json": "JSON",
+    ".md": "Markdown",
+    ".mdx": "MDX",
+}
+
+FRAMEWORK_SIGNATURES = {
+    "next": "Next.js",
+    "react": "React",
+    "react-dom": "React",
+    "vue": "Vue.js",
+    "nuxt": "Nuxt",
+    "svelte": "Svelte",
+    "@sveltejs/kit": "SvelteKit",
+    "astro": "Astro",
+    "express": "Express.js",
+    "fastify": "Fastify",
+    "koa": "Koa",
+    "@nestjs/core": "NestJS",
+    "hono": "Hono",
+    "tailwindcss": "Tailwind CSS",
+    "prisma": "Prisma ORM",
+    "@prisma/client": "Prisma ORM",
+    "drizzle-orm": "Drizzle ORM",
+    "mongoose": "Mongoose (MongoDB)",
+    "sequelize": "Sequelize",
+    "typeorm": "TypeORM",
+    "pg": "PostgreSQL (pg)",
+    "mysql2": "MySQL (mysql2)",
+    "better-sqlite3": "SQLite",
+    "redis": "Redis",
+    "ioredis": "Redis",
+    "@supabase/supabase-js": "Supabase",
+    "firebase": "Firebase",
+    "stripe": "Stripe",
+    "next-auth": "NextAuth",
+    "@auth/core": "Auth.js",
+    "zod": "Zod",
+    "vitest": "Vitest",
+    "jest": "Jest",
+    "playwright": "Playwright",
+    "@playwright/test": "Playwright",
+    "vite": "Vite",
+    "electron": "Electron",
+    "@tauri-apps/api": "Tauri",
+    "react-native": "React Native",
+    "expo": "Expo",
+}
+
+PY_FRAMEWORK_SIGNATURES = {
+    "fastapi": "FastAPI",
+    "django": "Django",
+    "flask": "Flask",
+    "sqlalchemy": "SQLAlchemy",
+    "sqlmodel": "SQLModel",
+    "pydantic": "Pydantic",
+    "pytest": "pytest",
+    "pandas": "Pandas",
+    "numpy": "NumPy",
+    "torch": "PyTorch",
+    "tensorflow": "TensorFlow",
+    "scikit-learn": "scikit-learn",
+    "streamlit": "Streamlit",
+    "gradio": "Gradio",
+    "celery": "Celery",
+    "redis": "Redis",
+    "psycopg": "PostgreSQL (psycopg)",
+    "psycopg2": "PostgreSQL (psycopg2)",
+    "pymongo": "MongoDB (PyMongo)",
+    "httpx": "HTTPX",
+    "requests": "Requests",
+    "uvicorn": "Uvicorn",
+    "playwright": "Playwright",
+}
+
+TODO_RE = re.compile(r"\b(TODO|FIXME|HACK|XXX)\b[:\s-]*(.{0,80})")
+JS_EXPORT_RE = re.compile(
+    r"^\s*export\s+(?:default\s+)?(?:async\s+)?(?:function\*?|class|const|let|var|interface|type|enum)\s+([A-Za-z_][A-Za-z0-9_]*)",
+    re.MULTILINE,
+)
+JS_ROUTE_RE = re.compile(
+    r"\b(?:app|router|server)\.(get|post|put|patch|delete|all)\s*\(\s*['\"`]([^'\"`]+)['\"`]",
+    re.IGNORECASE,
+)
+PY_ROUTE_RE = re.compile(
+    r"@(?:app|router|bp|api)\.(get|post|put|patch|delete|route)\s*\(\s*['\"]([^'\"]+)['\"]",
+    re.IGNORECASE,
+)
+GO_DEF_RE = re.compile(r"^(?:func\s+(?:\([^)]+\)\s*)?([A-Za-z_][A-Za-z0-9_]*)|type\s+([A-Za-z_][A-Za-z0-9_]*)\s+(?:struct|interface))", re.MULTILINE)
+RUST_DEF_RE = re.compile(r"^\s*pub\s+(?:async\s+)?(?:fn|struct|enum|trait)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
+JAVA_CS_DEF_RE = re.compile(r"\b(?:public|internal|export)?\s*(?:abstract|final|static|async)?\s*(?:class|interface|enum|record)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
+PHP_DEF_RE = re.compile(r"^\s*(?:class|interface|trait|function)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
+SQL_TABLE_RE = re.compile(r"\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`\"'\[]?([A-Za-z0-9_.\-]+)[`\"'\]]?", re.IGNORECASE)
+PRISMA_MODEL_RE = re.compile(r"^\s*model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{", re.MULTILINE)
+HTML_TITLE_RE = re.compile(r"<title[^>]*>(.*?)</title>", re.IGNORECASE | re.DOTALL)
+ENV_KEY_RE = re.compile(r"^\s*([A-Z][A-Z0-9_]{1,64})\s*=")
+CPP_DEF_RE = re.compile(r"^\s*(?:class|struct)\s+([A-Za-z_][A-Za-z0-9_]*)\s*[:{]|^\s*(?:int|void|bool|auto|double|float|std::\w+|string)\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 
 
 def now_str() -> str:
@@ -151,8 +334,779 @@ def load_template_text(name: str, fallback: str) -> str:
     return fallback
 
 
+def is_secret_file(filename: str) -> bool:
+    low = filename.lower()
+    if low in {".env.example", ".env.sample", ".env.template"}:
+        return False
+    if low == ".env" or low.startswith(".env."):
+        return True
+    if low.endswith((".pem", ".key", ".pfx", ".p12", ".keystore")):
+        return True
+    if low in {"id_rsa", "id_ed25519", "credentials.json", "secrets.json"}:
+        return True
+    return False
+
+
+def is_ignored_file(path: Path) -> bool:
+    low = path.name.lower()
+    if low in LOCK_FILES or low.endswith((".min.js", ".min.css", ".map")):
+        return True
+    if path.suffix.lower() in BINARY_EXTS:
+        return True
+    return False
+
+
+def classify_file_role(rel_posix: str) -> str:
+    low = rel_posix.lower()
+    name = Path(low).name
+    parts = set(Path(low).parts)
+    if name in {"dockerfile", "docker-compose.yml", "docker-compose.yaml", "vercel.json", "wrangler.toml", "netlify.toml", "fly.toml", "railway.json", "procfile"} or ".github" in parts:
+        return "deploy/infra"
+    if name in {"package.json", "tsconfig.json", "pyproject.toml", "requirements.txt", "go.mod", "cargo.toml", "composer.json", "pom.xml", "build.gradle", "gemfile", "pubspec.yaml", "cmakelists.txt", "makefile"} or low.endswith((".csproj", ".sln", ".env.example", ".env.sample")):
+        return "config/manifest"
+    if "tests" in parts or "test" in parts or "__tests__" in parts or name.startswith("test_") or re.search(r"\.(test|spec)\.[a-z0-9]+$", name):
+        return "test"
+    if name.endswith((".md", ".mdx", ".rst", ".txt")) or "docs" in parts:
+        return "docs"
+    if name in {"schema.prisma"} or low.endswith((".sql", ".prisma")) or "migrations" in parts or "models" in parts or "entities" in parts:
+        return "db/schema"
+    if "api" in parts or "routes" in parts or "controllers" in parts or name in {"route.ts", "route.js", "urls.py", "views.py"}:
+        return "api/route"
+    if "components" in parts or "pages" in parts or "app" in parts or name in {"page.tsx", "page.jsx", "layout.tsx", "app.tsx", "app.vue"} or low.endswith((".tsx", ".jsx", ".vue", ".svelte", ".astro", ".css", ".scss", ".html")):
+        return "ui/frontend"
+    if name in {"main.py", "app.py", "server.py", "index.ts", "index.js", "server.ts", "server.js", "main.go", "main.rs", "main.cpp", "main.c", "program.cs", "manage.py", "cli.py"}:
+        return "entrypoint"
+    if "scripts" in parts:
+        return "script"
+    return "core/module"
+
+
+def extract_file_metadata(full_path: Path, rel_posix: str) -> Dict[str, Any]:
+    meta: Dict[str, Any] = {
+        "path": rel_posix,
+        "role": classify_file_role(rel_posix),
+        "lang": CODE_LANG_MAP.get(full_path.suffix.lower(), full_path.suffix.lower().lstrip(".") or "Other"),
+        "lines": 0,
+        "symbols": [],
+        "routes": [],
+        "tables": [],
+        "todos": [],
+        "summary": "",
+    }
+    if is_secret_file(full_path.name):
+        meta["role"] = "secret/skipped"
+        meta["summary"] = "Skipped secret file content"
+        return meta
+
+    try:
+        raw = full_path.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return meta
+
+    if len(raw) > 250_000:
+        lines = raw[:250_000].splitlines()
+        meta["lines"] = raw.count("\n") + 1
+    else:
+        lines = raw.splitlines()
+        meta["lines"] = len(lines)
+
+    ext = full_path.suffix.lower()
+    low_name = full_path.name.lower()
+
+    if low_name in {".env.example", ".env.sample", ".env.template"}:
+        keys = [m.group(1) for m in ENV_KEY_RE.finditer(raw)][:12]
+        meta["symbols"] = keys
+        meta["summary"] = f"Env keys: {', '.join(keys[:6])}" if keys else "Env template"
+        return meta
+
+    sample = "\n".join(lines[:400])
+    for tm in TODO_RE.finditer(raw[:100_000]):
+        if len(meta["todos"]) < 3:
+            note = f"{tm.group(1)}: {tm.group(2).strip()}" if tm.group(2).strip() else tm.group(1)
+            meta["todos"].append(note[:90])
+
+    if ext == ".py":
+        try:
+            tree = ast.parse(raw)
+            doc = ast.get_docstring(tree)
+            if doc:
+                meta["summary"] = doc.splitlines()[0].strip()[:100]
+            syms: List[str] = []
+            for node in tree.body:
+                if isinstance(node, ast.ClassDef):
+                    syms.append(f"class {node.name}")
+                elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and not node.name.startswith("_"):
+                    syms.append(f"{node.name}()")
+            meta["symbols"] = syms[:8]
+        except SyntaxError:
+            meta["symbols"] = []
+        for rm in PY_ROUTE_RE.finditer(raw[:100_000]):
+            meta["routes"].append(f"{rm.group(1).upper()} {rm.group(2)}")
+    elif ext in {".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".vue", ".svelte", ".astro"}:
+        syms = JS_EXPORT_RE.findall(raw[:120_000])
+        meta["symbols"] = list(dict.fromkeys(syms))[:8]
+        for rm in JS_ROUTE_RE.finditer(raw[:120_000]):
+            meta["routes"].append(f"{rm.group(1).upper()} {rm.group(2)}")
+        if low_name in {"route.ts", "route.js"}:
+            route_path = "/" + re.sub(r"^(?:src/)?app/", "", rel_posix)
+            route_path = re.sub(r"/route\.(ts|js)$", "", route_path) or "/"
+            meta["routes"].append(f"API {route_path}")
+        elif low_name in {"page.tsx", "page.jsx", "page.ts", "page.js"}:
+            page_path = "/" + re.sub(r"^(?:src/)?app/", "", rel_posix)
+            page_path = re.sub(r"/?page\.(tsx|jsx|ts|js)$", "", page_path) or "/"
+            meta["routes"].append(f"PAGE {page_path}")
+    elif ext == ".go":
+        syms = [a or b for a, b in GO_DEF_RE.findall(raw[:120_000])]
+        meta["symbols"] = list(dict.fromkeys(syms))[:8]
+    elif ext == ".rs":
+        meta["symbols"] = list(dict.fromkeys(RUST_DEF_RE.findall(raw[:120_000])))[:8]
+    elif ext in {".java", ".kt", ".kts", ".cs"}:
+        meta["symbols"] = list(dict.fromkeys(JAVA_CS_DEF_RE.findall(raw[:120_000])))[:8]
+    elif ext == ".php":
+        meta["symbols"] = list(dict.fromkeys(PHP_DEF_RE.findall(raw[:120_000])))[:8]
+    elif ext in {".cpp", ".cc", ".c", ".h", ".hpp"}:
+        syms = [a or b for a, b in CPP_DEF_RE.findall(raw[:120_000])]
+        meta["symbols"] = list(dict.fromkeys(s for s in syms if s not in {"if", "for", "while", "switch", "return"}))[:8]
+    elif ext == ".sql":
+        tables = SQL_TABLE_RE.findall(raw[:150_000])
+        meta["tables"] = list(dict.fromkeys(tables))[:15]
+        meta["symbols"] = [f"table:{t}" for t in meta["tables"][:6]]
+    elif ext == ".prisma":
+        models = PRISMA_MODEL_RE.findall(raw[:150_000])
+        meta["tables"] = list(dict.fromkeys(models))[:20]
+        meta["symbols"] = [f"model:{m}" for m in meta["tables"][:6]]
+    elif ext in {".html", ".htm"}:
+        tm = HTML_TITLE_RE.search(sample)
+        if tm:
+            meta["summary"] = re.sub(r"\s+", " ", tm.group(1)).strip()[:90]
+    elif ext in {".md", ".mdx"}:
+        for ln in lines[:30]:
+            s = ln.strip()
+            if s.startswith("# "):
+                meta["summary"] = s[2:].strip()[:90]
+                break
+
+    return meta
+
+
+def detect_manifests_and_stack(cwd: Path, rel_paths: List[str]) -> Dict[str, Any]:
+    stack: Dict[str, Any] = {
+        "project_name": cwd.name,
+        "package_manager": None,
+        "frameworks": [],
+        "scripts": {},
+        "deps_sample": [],
+        "infra": [],
+        "env_keys": [],
+        "readme_summary": "",
+    }
+    fw_seen: List[str] = []
+
+    def add_fw(label: str) -> None:
+        if label and label not in fw_seen:
+            fw_seen.append(label)
+
+    # Package manager hints
+    if (cwd / "pnpm-lock.yaml").exists():
+        stack["package_manager"] = "pnpm"
+    elif (cwd / "yarn.lock").exists():
+        stack["package_manager"] = "yarn"
+    elif (cwd / "bun.lock").exists() or (cwd / "bun.lockb").exists():
+        stack["package_manager"] = "bun"
+    elif (cwd / "package-lock.json").exists() or (cwd / "package.json").exists():
+        stack["package_manager"] = "npm"
+
+    pkg_json = cwd / "package.json"
+    if pkg_json.exists():
+        try:
+            pkg = json.loads(pkg_json.read_text(encoding="utf-8", errors="ignore"))
+            if pkg.get("name"):
+                stack["project_name"] = str(pkg["name"])
+            deps = pkg.get("dependencies", {}) or {}
+            dev_deps = pkg.get("devDependencies", {}) or {}
+            all_deps = {**deps, **dev_deps}
+            for k in all_deps.keys():
+                if k in FRAMEWORK_SIGNATURES:
+                    add_fw(FRAMEWORK_SIGNATURES[k])
+            if (cwd / "tsconfig.json").exists() or "typescript" in all_deps:
+                add_fw("TypeScript")
+            stack["scripts"] = {k: str(v)[:80] for k, v in (pkg.get("scripts", {}) or {}).items()}
+            stack["deps_sample"] = sorted(list(deps.keys()))[:18]
+        except Exception:
+            pass
+
+    req_txt = cwd / "requirements.txt"
+    if req_txt.exists():
+        stack["package_manager"] = stack["package_manager"] or "pip"
+        raw_req = req_txt.read_text(encoding="utf-8", errors="ignore")
+        pkgs = []
+        for ln in raw_req.splitlines():
+            s = ln.strip()
+            if not s or s.startswith("#"):
+                continue
+            pkg_name = re.split(r"[=<>!~\[;\s]", s, maxsplit=1)[0].strip().lower()
+            if pkg_name:
+                pkgs.append(pkg_name)
+                if pkg_name in PY_FRAMEWORK_SIGNATURES:
+                    add_fw(PY_FRAMEWORK_SIGNATURES[pkg_name])
+        if not stack["deps_sample"]:
+            stack["deps_sample"] = pkgs[:18]
+
+    pyproj = cwd / "pyproject.toml"
+    if pyproj.exists():
+        stack["package_manager"] = stack["package_manager"] or ("uv" if (cwd / "uv.lock").exists() else "pip/pyproject")
+        raw_pp = pyproj.read_text(encoding="utf-8", errors="ignore").lower()
+        for key, label in PY_FRAMEWORK_SIGNATURES.items():
+            if re.search(rf"\b{re.escape(key)}\b", raw_pp):
+                add_fw(label)
+
+    if (cwd / "go.mod").exists():
+        stack["package_manager"] = stack["package_manager"] or "go modules"
+        add_fw("Go")
+    if (cwd / "Cargo.toml").exists():
+        stack["package_manager"] = stack["package_manager"] or "cargo"
+        add_fw("Rust")
+    if (cwd / "composer.json").exists():
+        stack["package_manager"] = stack["package_manager"] or "composer"
+        add_fw("PHP")
+        raw_comp = (cwd / "composer.json").read_text(encoding="utf-8", errors="ignore").lower()
+        if "laravel" in raw_comp:
+            add_fw("Laravel")
+    if (cwd / "pubspec.yaml").exists():
+        add_fw("Flutter/Dart")
+    if any(p.endswith(".csproj") or p.endswith(".sln") for p in rel_paths):
+        add_fw(".NET / C#")
+    if (cwd / "CMakeLists.txt").exists() or any(p.endswith((".cpp", ".cc")) for p in rel_paths):
+        add_fw("C/C++")
+
+    # Infra / Deploy signals
+    infra_map = {
+        "Dockerfile": "Docker",
+        "docker-compose.yml": "Docker Compose",
+        "docker-compose.yaml": "Docker Compose",
+        "vercel.json": "Vercel",
+        "wrangler.toml": "Cloudflare Workers",
+        "netlify.toml": "Netlify",
+        "fly.toml": "Fly.io",
+        "railway.json": "Railway",
+        "Procfile": "PaaS/Procfile",
+    }
+    for fname, label in infra_map.items():
+        if (cwd / fname).exists():
+            stack["infra"].append(label)
+    if any(p.startswith(".github/workflows/") for p in rel_paths):
+        stack["infra"].append("GitHub Actions CI")
+
+    for env_tpl in [".env.example", ".env.sample", ".env.template"]:
+        ep = cwd / env_tpl
+        if ep.exists():
+            raw_env = ep.read_text(encoding="utf-8", errors="ignore")
+            stack["env_keys"] = [m.group(1) for m in ENV_KEY_RE.finditer(raw_env)][:20]
+            break
+
+    readme = cwd / "README.md"
+    if readme.exists():
+        r_lines = readme.read_text(encoding="utf-8", errors="ignore").splitlines()
+        desc_parts: List[str] = []
+        for ln in r_lines[:40]:
+            s = ln.strip()
+            if not s or s.startswith(("#", "![", "[![", "```", "---", "<", "|")):
+                continue
+            desc_parts.append(s)
+            if len(" ".join(desc_parts)) >= 180:
+                break
+        stack["readme_summary"] = " ".join(desc_parts)[:220]
+
+    stack["frameworks"] = fw_seen
+    return stack
+
+
+def collect_git_forensics(cwd: Path) -> Dict[str, Any]:
+    info: Dict[str, Any] = {
+        "is_git": False,
+        "branch": None,
+        "dirty_count": 0,
+        "dirty_sample": [],
+        "commits": [],
+    }
+    if not (cwd / ".git").exists():
+        return info
+    info["is_git"] = True
+
+    def run_git(git_args: List[str]) -> str:
+        try:
+            proc = subprocess.run(
+                ["git", *git_args],
+                cwd=str(cwd),
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=8,
+            )
+            return proc.stdout.strip() if proc.returncode == 0 else ""
+        except Exception:
+            return ""
+
+    info["branch"] = run_git(["branch", "--show-current"]) or "HEAD"
+    status_out = run_git(["status", "--short"])
+    if status_out:
+        st_lines = [ln for ln in status_out.splitlines() if ln.strip()]
+        info["dirty_count"] = len(st_lines)
+        info["dirty_sample"] = st_lines[:10]
+
+    log_out = run_git(["log", "-n", "12", "--date=short", "--pretty=format:%h | %ad | %s"])
+    if log_out:
+        info["commits"] = [ln.strip()[:140] for ln in log_out.splitlines() if ln.strip()]
+    return info
+
+
+def build_pruned_tree(rel_paths: List[str], max_lines: int = 220) -> str:
+    """Compact deterministic directory tree with smart rollup for huge folders."""
+    tree: Dict[str, Any] = {}
+    for rp in sorted(rel_paths):
+        parts = rp.split("/")
+        node = tree
+        for part in parts[:-1]:
+            node = node.setdefault(part + "/", {})
+        node[parts[-1]] = None
+
+    lines: List[str] = []
+
+    def render(node: Dict[str, Any], prefix: str = "") -> None:
+        if len(lines) >= max_lines:
+            return
+        keys = sorted(node.keys(), key=lambda k: (not k.endswith("/"), k.lower()))
+        dirs = [k for k in keys if k.endswith("/")]
+        files = [k for k in keys if not k.endswith("/")]
+        ordered = dirs + files
+        shown_limit = 25 if len(ordered) > 30 else len(ordered)
+        for idx, k in enumerate(ordered[:shown_limit]):
+            if len(lines) >= max_lines:
+                return
+            is_last = idx == shown_limit - 1 and len(ordered) <= shown_limit
+            connector = "`-- " if is_last else "|-- "
+            lines.append(f"{prefix}{connector}{k}")
+            if node[k] is not None:
+                ext_prefix = prefix + ("    " if is_last else "|   ")
+                render(node[k], ext_prefix)
+        if len(ordered) > shown_limit and len(lines) < max_lines:
+            lines.append(f"{prefix}`-- ... (+{len(ordered) - shown_limit} more items)")
+
+    render(tree)
+    if len(lines) >= max_lines:
+        lines.append("... (tree capped for token efficiency)")
+    return "\n".join(lines) if lines else "(empty directory)"
+
+
+def build_fingerprint(cwd: Path, rel_files: List[Tuple[str, Path]]) -> Tuple[str, int]:
+    h = hashlib.sha256()
+    for rel_posix, fp in sorted(rel_files, key=lambda x: x[0]):
+        try:
+            st = fp.stat()
+            h.update(f"{rel_posix}|{st.st_size}|{st.st_mtime_ns}\n".encode("utf-8"))
+        except OSError:
+            continue
+    return h.hexdigest()[:24], len(rel_files)
+
+
+def collect_project_files(cwd: Path, max_files: int = 1500) -> Tuple[List[Tuple[str, Path]], bool]:
+    collected: List[Tuple[str, Path]] = []
+    truncated = False
+    for root, dirs, files in os.walk(cwd):
+        dirs[:] = sorted([d for d in dirs if d not in IGNORE_DIRS])
+        for fname in sorted(files):
+            fp = Path(root) / fname
+            if is_ignored_file(fp):
+                continue
+            rel_posix = fp.relative_to(cwd).as_posix()
+            collected.append((rel_posix, fp))
+            if len(collected) >= max_files:
+                truncated = True
+                return collected, truncated
+    return collected, truncated
+
+
 def is_models_configured(text: str) -> bool:
     return bool(re.search(r"^status:\s*CONFIGURED\b", text, re.MULTILINE))
+
+
+def should_auto_populate_blueprint(bp_path: Path) -> bool:
+    if not bp_path.exists():
+        return True
+    txt = bp_path.read_text(encoding="utf-8", errors="ignore")
+    if "status: DRAFT" in txt and "_Summary of what is being built_" in txt:
+        return True
+    if "status: DRAFT" in txt and len(txt.splitlines()) <= 12:
+        return True
+    return False
+
+
+def cmd_onboard(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    rec = ensure_records_dir(cwd)
+
+    # Ensure base .ai-records files exist & inherit global MODELS_REGISTRY.md + sync sibling skills
+    defaults = {
+        "ACTIVE_STATE.md": f"# ACTIVE_STATE.md\n\nphase: INIT\nupdated_at: {now_str()}\n",
+        "BLUEPRINT.md": f"# BLUEPRINT.md\n\nproject_name: {cwd.name}\nstatus: DRAFT\nupdated_at: {today_str()}\n",
+        "WORK_LOG.md": f"# WORK_LOG.md\n\n### [{now_str()}] Initialized .ai-records/\n",
+        "MISTAKES_GUARD.md": "# MISTAKES_GUARD.md\n",
+        "LINKED_SKILLS.md": "# LINKED_SKILLS.md\n",
+        "HANDOFF_CAPSULE.md": f"# HANDOFF_CAPSULE.md\n\n- **Project**: {cwd.name}\n- **Updated**: {now_str()}\n",
+        "MODELS_REGISTRY.md": f"# MODELS_REGISTRY.md\n\nstatus: UNCONFIGURED\nupdated_at: {today_str()}\n",
+    }
+    global_models = global_hub_dir() / "MODELS_REGISTRY.md"
+    for filename, fallback in defaults.items():
+        dest = rec / filename
+        if dest.exists():
+            continue
+        if (
+            filename == "MODELS_REGISTRY.md"
+            and global_models.exists()
+            and is_models_configured(global_models.read_text(encoding="utf-8", errors="ignore"))
+        ):
+            dest.write_text(global_models.read_text(encoding="utf-8"), encoding="utf-8")
+            continue
+        stem = filename.replace(".md", "")
+        content = (
+            load_template_text(stem, fallback)
+            .replace("YYYY-MM-DD HH:MM", now_str())
+            .replace("YYYY-MM-DD", today_str())
+            .replace("project_name: Pending", f"project_name: {cwd.name}")
+            .replace("- **Project**: Pending", f"- **Project**: {cwd.name}")
+        )
+        dest.write_text(content, encoding="utf-8")
+
+    linked_count = sync_linked_skills(cwd, extra_paths=[])
+    models_text = (rec / "MODELS_REGISTRY.md").read_text(encoding="utf-8", errors="ignore")
+    model_state = "CONFIGURED" if is_models_configured(models_text) else "NEEDS_SCREENSHOT"
+
+    rel_files, truncated = collect_project_files(cwd)
+    meaningful_files = [
+        (rp, fp) for rp, fp in rel_files if not rp.startswith(".ai-records/")
+    ]
+
+    if not meaningful_files:
+        print(
+            f"ONBOARD [type=GREENFIELD | files=0 | models={model_state} | linked_skills={linked_count} | action=ASK_GOAL_AND_STACK]"
+        )
+        return 0
+
+    fp_hash, file_count = build_fingerprint(cwd, meaningful_files)
+    fp_file = rec / "project_fingerprint.json"
+    proj_mem = rec / "PROJECT_MEMORY.md"
+    code_map = rec / "CODEBASE_MAP.md"
+
+    if not args.force and fp_file.exists() and proj_mem.exists() and code_map.exists():
+        try:
+            cached = json.loads(fp_file.read_text(encoding="utf-8"))
+            if cached.get("hash") == fp_hash and cached.get("file_count") == file_count:
+                stack_str = ", ".join(cached.get("frameworks", [])[:6]) or cached.get("top_lang", "Mixed")
+                print(
+                    f"ONBOARD [type=BROWNFIELD | cached=HIT | project={cached.get('project_name', cwd.name)} "
+                    f"| files={file_count} | lines={cached.get('total_lines', 0)} | stack={stack_str} "
+                    f"| routes={cached.get('routes_count', 0)} | tables={cached.get('tables_count', 0)} "
+                    f"| models={model_state} | linked_skills={linked_count} "
+                    f"| memory=.ai-records/PROJECT_MEMORY.md]"
+                )
+                return 0
+        except Exception:
+            pass
+
+    # Full deep brownfield scan (0 LLM tokens!)
+    rel_paths = [rp for rp, _ in meaningful_files]
+    stack = detect_manifests_and_stack(cwd, rel_paths)
+    git_info = collect_git_forensics(cwd)
+
+    file_metas: List[Dict[str, Any]] = []
+    lang_files: Counter[str] = Counter()
+    lang_lines: Counter[str] = Counter()
+    role_counts: Counter[str] = Counter()
+    all_routes: List[Tuple[str, str]] = []
+    all_tables: List[Tuple[str, str]] = []
+    all_todos: List[Tuple[str, str]] = []
+    entrypoints: List[str] = []
+    total_lines = 0
+
+    for rp, fp in meaningful_files:
+        m = extract_file_metadata(fp, rp)
+        file_metas.append(m)
+        total_lines += m["lines"]
+        lang_files[m["lang"]] += 1
+        lang_lines[m["lang"]] += m["lines"]
+        role_counts[m["role"]] += 1
+        if m["role"] == "entrypoint":
+            entrypoints.append(rp)
+        for rt in m["routes"]:
+            all_routes.append((rt, rp))
+        for tb in m["tables"]:
+            all_tables.append((tb, rp))
+        for td in m["todos"]:
+            all_todos.append((rp, td))
+
+    top_langs = [f"{lg} ({lang_files[lg]}f/{lang_lines[lg]}L)" for lg, _ in lang_lines.most_common(6)]
+    top_lang_label = lang_lines.most_common(1)[0][0] if lang_lines else "Mixed"
+    frameworks = stack["frameworks"] or [top_lang_label]
+    tree_text = build_pruned_tree(rel_paths, max_lines=220)
+    ts = now_str()
+
+    # Infer "what has already been completed" from code roles + git commits
+    built_summary: List[str] = []
+    if stack["readme_summary"]:
+        built_summary.append(f"**Project Intent (from README)**: {stack['readme_summary']}")
+    if role_counts.get("config/manifest"):
+        built_summary.append(f"**Project Setup & Dependencies**: {role_counts['config/manifest']} config/manifest file(s) (`{', '.join(frameworks[:8])}`).")
+    if role_counts.get("ui/frontend"):
+        built_summary.append(f"**Frontend / UI Layer**: {role_counts['ui/frontend']} file(s) implemented.")
+    if role_counts.get("api/route") or all_routes:
+        built_summary.append(f"**API / Route Layer**: {role_counts.get('api/route', 0)} route/controller file(s), {len(all_routes)} route(s) detected.")
+    if role_counts.get("db/schema") or all_tables:
+        built_summary.append(f"**Database / Schema Layer**: {role_counts.get('db/schema', 0)} schema/model file(s), {len(all_tables)} table/model(s) detected.")
+    if role_counts.get("core/module") or role_counts.get("script"):
+        built_summary.append(f"**Core Logic & Scripts**: {role_counts.get('core/module', 0)} module(s), {role_counts.get('script', 0)} script(s).")
+    if role_counts.get("test"):
+        built_summary.append(f"**Tests Present**: {role_counts['test']} test file(s).")
+    if role_counts.get("deploy/infra"):
+        infra_cnt = role_counts["deploy/infra"]
+        built_summary.append(f"**Deployment / CI Infra**: {', '.join(stack['infra']) or f'{infra_cnt} infra file(s)'}.")
+
+    # Build PROJECT_MEMORY.md
+    pm_lines: List[str] = [
+        "# PROJECT_MEMORY.md — Auto-Generated Master Project Memory",
+        "",
+        "status: ONBOARDED_EXISTING",
+        f"project_name: {stack['project_name']}",
+        f"root_path: {cwd.as_posix()}",
+        f"scanned_at: {ts}",
+        f"fingerprint: {fp_hash}",
+        f"total_files: {file_count}{' (capped at 1500)' if truncated else ''}",
+        f"total_lines: {total_lines}",
+        "",
+        "## 1. Executive Summary & Tech Stack",
+        f"- **Detected Stack / Frameworks**: {', '.join(frameworks)}",
+        f"- **Package Manager**: {stack['package_manager'] or 'None / Manual'}",
+        f"- **Languages**: {', '.join(top_langs)}",
+        f"- **Deploy / CI Infra**: {', '.join(stack['infra']) or 'None detected yet'}",
+        f"- **Entrypoints**: {', '.join(f'`{e}`' for e in entrypoints[:8]) or 'See CODEBASE_MAP.md'}",
+    ]
+    if stack["env_keys"]:
+        pm_lines.append(f"- **Required Env Keys (from template, values never read)**: {', '.join(f'`{k}`' for k in stack['env_keys'][:15])}")
+    if stack["deps_sample"]:
+        pm_lines.append(f"- **Key Dependencies**: {', '.join(f'`{d}`' for d in stack['deps_sample'][:18])}")
+
+    if stack["scripts"]:
+        pm_lines.extend(["", "## 2. Run / Build / Test Commands"])
+        for sk, sv in list(stack["scripts"].items())[:14]:
+            pm_lines.append(f"- `{sk}`: `{sv}`")
+
+    pm_lines.extend(["", "## 3. What Has Already Been Built (Baseline Inventory)"])
+    for bs in built_summary:
+        pm_lines.append(f"- {bs}")
+
+    if git_info["is_git"]:
+        pm_lines.extend(["", "## 4. Recent Git History & Working Tree"])
+        pm_lines.append(
+            f"- **Branch**: `{git_info['branch']}` | **Working Tree**: "
+            + ("Clean" if git_info["dirty_count"] == 0 else f"{git_info['dirty_count']} uncommitted change(s)")
+        )
+        if git_info["dirty_sample"]:
+            pm_lines.append("- **Uncommitted Sample**: " + ", ".join(f"`{d}`" for d in git_info["dirty_sample"][:6]))
+        if git_info["commits"]:
+            pm_lines.append("- **Recent Commits**:")
+            for cm in git_info["commits"][:10]:
+                pm_lines.append(f"  - `{cm}`")
+
+    if all_routes:
+        pm_lines.extend(["", f"## 5. Detected Routes & Endpoints ({len(all_routes)})"])
+        for rt, rp in all_routes[:30]:
+            pm_lines.append(f"- `{rt}` -> `{rp}`")
+        if len(all_routes) > 30:
+            pm_lines.append(f"- _... (+{len(all_routes) - 30} more routes; check CODEBASE_MAP.md)_")
+
+    if all_tables:
+        pm_lines.extend(["", f"## 6. Detected Database Tables / Models ({len(all_tables)})"])
+        for tb, rp in all_tables[:30]:
+            pm_lines.append(f"- `{tb}` (`{rp}`)")
+
+    pm_lines.extend(["", f"## 7. Health Signals & Open TODO/FIXME ({len(all_todos)})"])
+    if role_counts.get("test", 0) == 0:
+        pm_lines.append("- **Risk**: No automated test files detected yet.")
+    if not stack["infra"]:
+        pm_lines.append("- **Note**: No Docker/CI/cloud deploy config detected yet.")
+    for rp, td in all_todos[:15]:
+        pm_lines.append(f"- `{rp}`: {td}")
+    if not all_todos and role_counts.get("test", 0) > 0:
+        pm_lines.append("- No TODO/FIXME markers found in scanned source sample.")
+
+    pm_lines.extend(["", "## 8. Complete Pruned Directory Tree", "```text", tree_text, "```", ""])
+    proj_mem.write_text("\n".join(pm_lines), encoding="utf-8")
+
+    # Build CODEBASE_MAP.md (sorted with important roles first, capped at 180 rows)
+    role_priority = {
+        "entrypoint": 0,
+        "config/manifest": 1,
+        "db/schema": 2,
+        "api/route": 3,
+        "ui/frontend": 4,
+        "core/module": 5,
+        "script": 6,
+        "deploy/infra": 7,
+        "test": 8,
+        "docs": 9,
+        "secret/skipped": 10,
+    }
+    ordered_metas = sorted(file_metas, key=lambda x: (role_priority.get(x["role"], 99), x["path"]))
+    cm_lines: List[str] = [
+        "# CODEBASE_MAP.md — Compact File & Symbol Jump Index",
+        "",
+        f"project_name: {stack['project_name']}",
+        f"updated_at: {ts}",
+        f"total_indexed: {len(ordered_metas)}",
+        "",
+        "| File | Role | Lines | Key Exports / Symbols / Summary |",
+        "| :--- | :--- | ---: | :--- |",
+    ]
+    for m in ordered_metas[:180]:
+        details_parts: List[str] = []
+        if m["symbols"]:
+            details_parts.append(", ".join(m["symbols"][:6]))
+        if m["routes"]:
+            details_parts.append("Routes: " + ", ".join(m["routes"][:3]))
+        if m["summary"] and not m["symbols"]:
+            details_parts.append(m["summary"])
+        detail = "; ".join(details_parts).replace("|", "/")[:140] or "-"
+        cm_lines.append(f"| `{m['path']}` | {m['role']} | {m['lines']} | {detail} |")
+    if len(ordered_metas) > 180:
+        cm_lines.append(f"\n_... (+{len(ordered_metas) - 180} additional files listed in PROJECT_MEMORY.md tree)_")
+    code_map.write_text("\n".join(cm_lines) + "\n", encoding="utf-8")
+
+    # Non-destructive BLUEPRINT.md baseline population
+    bp_path = rec / "BLUEPRINT.md"
+    bp_updated = False
+    if should_auto_populate_blueprint(bp_path):
+        bp_lines = [
+            "# BLUEPRINT.md — Living Project Architecture & Roadmap",
+            "",
+            f"project_name: {stack['project_name']}",
+            "execution_mode: UNSET # STEP_BY_STEP | ONE_SHOT",
+            "status: ONBOARDED_EXISTING",
+            f"updated_at: {today_str()}",
+            "",
+            "## 1. Confirmed Core Stack & Architecture (Auto-Detected)",
+            f"- **Detected Stack**: {', '.join(frameworks)}",
+            f"- **Package Manager**: {stack['package_manager'] or 'None / Manual'}",
+            f"- **Languages**: {', '.join(top_langs[:4])}",
+            f"- **Deploy / Infra**: {', '.join(stack['infra']) or 'Not configured yet'}",
+            f"- **Scale**: {file_count} files, {total_lines} lines, {len(all_routes)} routes, {len(all_tables)} tables/models",
+            "",
+            "## 2. Already Completed Baseline (Auto-Ingested)",
+        ]
+        for bs in built_summary[:6]:
+            bp_lines.append(f"- [x] {bs}")
+        bp_lines.extend([
+            "",
+            "## 3. Recommended Next Steps (`Step 1..N`)",
+        ])
+        step_idx = 1
+        if role_counts.get("test", 0) == 0:
+            bp_lines.append(f"- [ ] **Step {step_idx}** `[BALANCED]` — Add baseline automated tests & verification checks *(Verify: `san_engine.py verify .`)*")
+            step_idx += 1
+        if all_todos:
+            bp_lines.append(f"- [ ] **Step {step_idx}** `[BALANCED]` — Review & resolve {len(all_todos)} open TODO/FIXME marker(s) found in scan")
+            step_idx += 1
+        bp_lines.append(f"- [ ] **Step {step_idx}** `[BALANCED]` — Implement next user-requested feature / fix using `CODEBASE_MAP.md`")
+        step_idx += 1
+        if not stack["infra"]:
+            bp_lines.append(f"- [ ] **Step {step_idx}** `[LIGHT]` — Add deployment/CI configuration if ready to ship")
+        bp_lines.extend([
+            "",
+            "## 4. Ide Tambahan Otomatis dari AI (Proactive Value-Add Ideas)",
+            "### A. Quick-Win Polish",
+            "- [ ] Audit error boundaries, input validation, and `.env.example` documentation.",
+            "- [ ] Add/verify CI check running lint + tests automatically.",
+            "### B. Phase-2 Expansion Ideas",
+            "- [ ] Expand modular observability, caching, or automated regression coverage as traffic grows.",
+        ])
+        bp_path.write_text("\n".join(bp_lines) + "\n", encoding="utf-8")
+        bp_updated = True
+
+    # Update ACTIVE_STATE.md (strictly <= 35 lines)
+    active_text = (
+        "# ACTIVE_STATE.md — Live Session Snapshot (<= 35 Lines)\n\n"
+        "phase: ONBOARDED_EXISTING\n"
+        "execution_mode: UNSET\n"
+        "current_step: Baseline ingested\n"
+        f"last_verified: {ts} (Auto-scan OK)\n"
+        f"updated_at: {ts}\n\n"
+        "## Project Snapshot\n"
+        f"- Project: `{stack['project_name']}` ({file_count} files, {total_lines} lines)\n"
+        f"- Stack: {', '.join(frameworks[:6])}\n"
+        f"- Memory: `.ai-records/PROJECT_MEMORY.md` & `.ai-records/CODEBASE_MAP.md`\n\n"
+        "## Last Completed Action\n"
+        f"- Auto-ingested full project structure, symbols, routes ({len(all_routes)}), tables ({len(all_tables)}), and git history.\n\n"
+        "## Pending Next Action\n"
+        "- Await user's next feature/fix request (or Screenshot Model Onboarding if `MODELS_REGISTRY.md` is `UNCONFIGURED`).\n"
+    )
+    (rec / "ACTIVE_STATE.md").write_text(active_text, encoding="utf-8")
+
+    # Update HANDOFF_CAPSULE.md
+    handoff_text = (
+        "# HANDOFF_CAPSULE.md — Instant Cross-Agent Continuity Capsule\n\n"
+        f"- **Project**: {stack['project_name']}\n"
+        f"- **Stack**: {', '.join(frameworks[:6])}\n"
+        f"- **Scale**: {file_count} files / {total_lines} lines / {len(all_routes)} routes / {len(all_tables)} tables\n"
+        f"- **Branch**: {git_info['branch'] or 'Non-Git'} (dirty={git_info['dirty_count']})\n"
+        "- **Master Memory**: `.ai-records/PROJECT_MEMORY.md`\n"
+        "- **File Jump Index**: `.ai-records/CODEBASE_MAP.md`\n"
+        f"- **Last Action**: Full brownfield project onboarded ({ts})\n"
+        "- **Next Exact Action**: Ready for feature/bugfix requests using `CODEBASE_MAP.md`.\n"
+    )
+    (rec / "HANDOFF_CAPSULE.md").write_text(handoff_text, encoding="utf-8")
+
+    # Append WORK_LOG.md
+    work_log = rec / "WORK_LOG.md"
+    if not work_log.exists():
+        work_log.write_text("# WORK_LOG.md — Always-On Chronological Activity Record\n\n---\n", encoding="utf-8")
+    with work_log.open("a", encoding="utf-8") as wf:
+        wf.write(
+            f"\n### [{ts}] Existing Project Auto-Onboarded ({stack['project_name']})\n"
+            f"- **Before -> After**: No AI memory of existing repo -> Indexed {file_count} files ({total_lines}L), {len(all_routes)} routes, {len(all_tables)} tables, stack ({', '.join(frameworks[:6])}), and {len(git_info['commits'])} git commits.\n"
+            f"- **Generated**: `PROJECT_MEMORY.md`, `CODEBASE_MAP.md`, `ACTIVE_STATE.md`, `HANDOFF_CAPSULE.md`"
+            + (", `BLUEPRINT.md` (baseline)" if bp_updated else "")
+            + "\n"
+            f"- **Verified**: Deterministic Python scan (`fingerprint={fp_hash}`)\n"
+            f"- **Limitations**: Secret files (`.env*`, `*.key`) skipped; runtime/live DB state not queried.\n"
+        )
+
+    # Persist fingerprint cache
+    fp_data = {
+        "hash": fp_hash,
+        "file_count": file_count,
+        "total_lines": total_lines,
+        "project_name": stack["project_name"],
+        "frameworks": frameworks,
+        "top_lang": top_lang_label,
+        "routes_count": len(all_routes),
+        "tables_count": len(all_tables),
+        "todos_count": len(all_todos),
+        "scanned_at": ts,
+    }
+    fp_file.write_text(json.dumps(fp_data, indent=2), encoding="utf-8")
+
+    # Emit ultra-compact high-signal digest for the AI agent
+    out_lines = [
+        f"ONBOARD [type=BROWNFIELD | cached=MISS | project={stack['project_name']} | files={file_count} | lines={total_lines}]",
+        f"STACK: {', '.join(frameworks[:8])} | PM={stack['package_manager'] or '-'} | INFRA={', '.join(stack['infra']) or '-'}",
+        f"MAP: routes={len(all_routes)} | tables={len(all_tables)} | tests={role_counts.get('test', 0)} | todos={len(all_todos)} | entry={', '.join(entrypoints[:4]) or '-'}",
+        f"STATE: models={model_state} | linked_skills={linked_count} | blueprint={'BASELINE_CREATED' if bp_updated else 'KEPT_EXISTING'}",
+    ]
+    if git_info["is_git"]:
+        top_c = "; ".join(c[:65] for c in git_info["commits"][:3]) or "no commits"
+        out_lines.append(f"GIT: branch={git_info['branch']} | dirty={git_info['dirty_count']} | recent={top_c}")
+    out_lines.append("SAVED: .ai-records/{PROJECT_MEMORY,CODEBASE_MAP,BLUEPRINT,ACTIVE_STATE,WORK_LOG,HANDOFF_CAPSULE}.md")
+    print("\n".join(out_lines))
+    return 0
 
 
 def cmd_init(args: argparse.Namespace) -> int:
@@ -869,6 +1823,11 @@ def cmd_stats(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="SKILL-AGENT-NOW Zero-Token Engine")
     sub = p.add_subparsers(dest="subcmd", required=True)
+
+    p_onb = sub.add_parser("onboard", aliases=["scan"], help="Auto-detect GREENFIELD vs BROWNFIELD project and build deep .ai-records/ memory")
+    p_onb.add_argument("--cwd", default=".")
+    p_onb.add_argument("--force", action="store_true", help="Force fresh deep rescan ignoring cached fingerprint")
+    p_onb.set_defaults(func=cmd_onboard)
 
     p_init = sub.add_parser("init", help="Initialize .ai-records/ and sync global models + linked skills")
     p_init.add_argument("--cwd", default=".")

@@ -1,205 +1,159 @@
 # Panduan Santai & Lengkap — SKILL-AGENT-NOW
 
 > **Ringkasan 5 Detik:**
-> 1. **Pasang SEKALI saja** di laptop/HP — tidak perlu download dari GitHub tiap bikin project baru.
-> 2. **Tidak perlu** ngetik `/skill-agent-now` atau `@skill-agent-now` di setiap chat — otomatis jalan sendiri.
-> 3. **Bingung mulai?** Cukup cari kondisimu di daftar bawah, lalu ikuti langkah singkatnya.
+> 1. **Pasang SEKALI saja** di laptop (folder hasil download/`git clone` **boleh dihapus** setelah selesai).
+> 2. **Cara pakai:** Panggil **`/skill-agent-now`** atau **`@skill-agent-now`** *(di Codex: `$skill-agent-now`)* **1 kali saja** di awal chat — **gak perlu ngetik apa-apa lagi!**
+> 3. **Kalau project sudah jadi:** AI otomatis memindai seluruh isi folder, stack, route, database, dan riwayat git, lalu menyimpannya ke **`.ai-records/`** biar langsung nyambung dan gak bingung.
+> 4. **Kalau folder masih kosong:** AI langsung tanya mau bikin apa (+ rekomendasi stack & `BLUEPRINT.md`).
 
 ---
 
 ## Bagian 1 — Cara Pasang (Pilih Sesuai Kondisimu)
 
-Pilih **salah satu** yang paling cocok dengan perangkatmu sekarang.
-
-### Kondisi 1: Pakai Windows (Laptop / PC Biasa)
-Buka **PowerShell** (klik Start -> ketik `PowerShell` -> Enter), lalu *copy-paste* 3 baris ini sekaligus:
-
+### Kondisi 1: Windows (Punya Git & Python)
+Buka **PowerShell**, lalu *copy-paste* 3 baris ini:
 ```powershell
 git clone https://github.com/gatramalvino02/SKILL-AGENT-NOW.git
 cd SKILL-AGENT-NOW
 python scripts/install_universal.py --global --doctor
 ```
+- Jika muncul **`GLOBAL INSTALL COMPLETE`** dan **`Activation Mode = ON-DEMAND`** → **BERES!**
+- **Folder `SKILL-AGENT-NOW` hasil download itu boleh langsung dihapus** karena semua file sudah tersalin ke sistem laptopmu.
+- Restart / buka **chat baru** di aplikasi AI kamu.
 
-- **Kalau muncul tulisan `GLOBAL INSTALL COMPLETE` dan `LEAN OK` -> BERES!**
-- Tutup lalu buka ulang aplikasi AI kamu (atau buka *chat baru*).
-
-### Kondisi 2: Pakai Windows, Tapi Tidak Punya Git / Error `git not recognized`
-1. Buka link GitHub **SKILL-AGENT-NOW**, klik tombol hijau **`Code`** -> **`Download ZIP`**.
-2. Ekstrak file ZIP itu (misal ke `C:\SKILL-AGENT-NOW`).
-3. Buka folder hasil ekstrak -> klik address bar folder -> ketik `powershell` -> Enter.
-4. Jalankan 1 baris ini:
+### Kondisi 2: Windows (Tidak Punya Git / Error `git not recognized`)
+1. Buka repo GitHub **SKILL-AGENT-NOW** → klik tombol hijau **`Code`** → **`Download ZIP`**.
+2. Ekstrak ZIP → buka foldernya → klik address bar folder → ketik `powershell` → Enter.
+3. Jalankan:
 ```powershell
 python scripts/install_universal.py --global --doctor
 ```
-- **Kalau error `python not recognized`**: install Python dulu dari `python.org` (saat install **wajib centang `Add Python to PATH`**), lalu ulangi langkah 4.
+*(Error `python not recognized`? Install Python dari `python.org`, **wajib centang `Add Python to PATH`**, lalu ulangi langkah 3.)*
 
-### Kondisi 3: Pakai Mac (macOS) atau Linux
-Buka **Terminal**, lalu jalankan:
-
+### Kondisi 3: Mac (macOS) atau Linux
 ```bash
 git clone https://github.com/gatramalvino02/SKILL-AGENT-NOW.git
 cd SKILL-AGENT-NOW
 python3 scripts/install_universal.py --global --doctor
 ```
-*(Kalau `python3` sukses, langsung tutup lalu buka chat baru di aplikasi AI kamu.)*
 
 ### Kondisi 4: Pakai Node.js (`npx`)
-Kalau di laptopmu sudah terpasang Node.js, cukup 1 baris ini:
-
 ```bash
 npx skills add gatramalvino02/SKILL-AGENT-NOW -g
 ```
 
-### Kondisi 5: Cuma Pakai AI di Browser / HP (Tanpa Install Apa Pun!)
-Untuk **ChatGPT, Claude Web, Gemini Web, DeepSeek, Grok, Bolt.new, Lovable, Replit, v0**:
+### Kondisi 5: Cuma Pakai AI di Browser / HP (ChatGPT, Claude Web, Gemini Web, Bolt, Lovable, Replit, v0)
 1. Buka file **`PORTABLE_CAPSULE.md`** di GitHub.
-2. Copy teks dari `--- BEGIN SKILL-AGENT-NOW CAPSULE ---` sampai `--- END SKILL-AGENT-NOW CAPSULE ---`.
-3. Tempel **sekali saja** ke pengaturan akun AI kamu:
-   - **ChatGPT**: *Settings -> Personalization -> Custom Instructions*
-   - **Claude.ai**: *Profile -> Personal Preferences* (atau *Projects -> Instructions*)
-   - **Gemini Web**: *Gems -> Buat Gem -> Instructions* (atau *Saved Info*)
-   - **Bolt / Lovable / Replit / v0**: *Project Instructions / System Rules*
-4. Simpan -> selesai!
+2. Copy blok dari `--- BEGIN SKILL-AGENT-NOW CAPSULE ---` sampai `--- END SKILL-AGENT-NOW CAPSULE ---`.
+3. Tempel **sekali saja** ke *Custom Instructions / System Prompt / Project Instructions* (atau upload filenya di awal chat).
 
-### Kondisi 6: Kerja Bareng Tim di Repo Git / Pakai IDE Khusus (Kiro, Trae, Zed, Aider)
-Kalau kamu mau teman setim (atau IDE lokal-only seperti Kiro/Trae/Zed/Aider) ikut otomatis patuh di **1 folder project tertentu**, masuk ke folder project itu lalu jalankan **1 baris** ini (tanpa download ulang dari GitHub):
+### Kondisi 6: Opsional — Ingin Mode *Always-On* (Aktif Terus Tanpa Dipanggil)
+Secara **default**, skill ini **hanya aktif saat dipanggil** (`@skill-agent-now` / `/skill-agent-now`) biar gak bikin bingung. Tapi kalau kamu *memang pengen* aktif otomatis di semua chat tanpa dipanggil:
+```bash
+python scripts/install_universal.py --global --always-on --doctor
+```
+*(Mau balik ke mode dipanggil lagi? Cukup jalankan `python scripts/install_universal.py --global --doctor` — blok global auto-on akan otomatis dibersihkan dengan aman.)*
 
+### Kondisi 7: Kerja Bareng Tim di Repo Git / IDE Lokal-Only (Kiro, Trae, Zed, Aider)
+Masuk ke folder project timmu, lalu jalankan (tanpa perlu ke GitHub lagi):
 ```powershell
-# Windows (PowerShell)
+# Windows
 python "$HOME\.skill-agent-now\scripts\install_universal.py" --project . --adapters all --init-records
 ```
 ```bash
 # macOS / Linux
 python3 ~/.skill-agent-now/scripts/install_universal.py --project . --adapters all --init-records
 ```
-- **Aman:** File aturan lamamu (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`) **tidak akan dihapus**, hanya ditambahkan blok `SKILL-AGENT-NOW` di bawahnya.
 
 ---
 
-## Bagian 2 — Perlu Ketik `/skill-agent-now` atau `@skill-agent-now` Terus?
+## Bagian 2 — Cara Memanggil (Gak Bikin Bingung!)
 
-**TIDAK PERLU.** Cukup ngobrol/kasih perintah kerja seperti biasa.
+Cukup panggil **1 kali saja** di awal chat di dalam **folder project kamu**:
 
-Aturan sudah aktif otomatis karena installer memasang file aturan *always-on* sekaligus. Panggil manual **1 kali saja** hanya kalau kamu melihat AI-nya belum sadar:
-
-| Aplikasi AI | Otomatis Aktif? | Kalau Belum Sadar, Ketik 1x di Awal Chat |
-| :--- | :---: | :--- |
-| **Antigravity** | **Ya** | `"Baca dan aktifkan skill-agent-now"` |
-| **Claude Code** | **Ya** | `/skill-agent-now` |
-| **OpenAI Codex** | **Ya** | `$skill-agent-now` |
-| **OpenCode** | **Ya** | `/skill-agent-now` |
-| **Cursor** | **Ya** | `@skill-agent-now` *(atau `/skill-agent-now`)* |
-| **Windsurf** | **Ya** | `@skill-agent-now` |
-| **Cline / Roo / Kilo** | **Ya** | `"Baca dan aktifkan skill-agent-now"` |
-| **GitHub Copilot** | **Ya** | `#file:AGENTS.md aktifkan aturan` |
-| **Kiro / Trae / Zed / Aider** | **Ya** *(setelah Kondisi 6)* | Aider: `/read CONVENTIONS.md` |
-| **AI Web (ChatGPT, dll.)** | **Ya** *(setelah Kondisi 5)* | Upload `PORTABLE_CAPSULE.md` di awal chat |
-
----
-
-## Bagian 3 — Cara Pakai Sehari-Hari (Semua Kemungkinan)
-
-Tinggal cari situasi yang lagi kamu alami -> tiru bagian **"Kamu ketik"**.
-
-### 1. Pertama Kali Banget Setelah Install
-- **Kamu ketik:** `"Baca instruksi skill-agent-now dan mulai onboarding model"`
-- **Yang terjadi:** AI minta **screenshot daftar model AI** (+ pilihan *Thinking Low/Medium/High* kalau ada). Kirim screenshot-nya *(atau ketik daftarnya kalau AI gak bisa baca gambar)*.
-- **Hasilnya:** AI otomatis membagi model kamu ke **`LIGHT`** (hemat), **`BALANCED`** (harian), dan **`HEAVY`** (terkuat), lalu menyimpannya **permanen**. Di project baru berikutnya **tidak perlu kirim screenshot lagi**.
-
-### 2. Mau Bikin Project Baru, Tapi Bingung / Prompt Pendek
-- **Kamu ketik:** `"Gua mau bikin web booking barbershop"` *(singkat banget gak masalah!)*
-- **Yang terjadi:** AI **tidak langsung ngasal ngoding**, tapi otomatis:
-  1. Merapikan prompt kamu biar tajam.
-  2. Ngasih **1 paket stack rekomendasi** + pilihan singkat *(bahasa, framework, database, integrasi, mau deploy ke mana)*.
-  3. Kalau kamu bingung milih, cukup balas: **`"pakai rekomendasi lu"`**.
-  4. AI langsung bikin file **`.ai-records/BLUEPRINT.md`** lengkap dengan rencana Step 1..N + **Ide Tambahan Otomatis** biar makin mantap.
-
-### 3. Sudah Punya Project Lama (Mau Tambah Fitur / Benerin Bug)
-- **Kamu ketik:** `"Tambah fitur export Excel di halaman laporan"` atau `"Fix error login 500"`
-- **Yang terjadi:** AI otomatis baca file yang relevan saja (hemat token), cek dulu biar gak asal nebak, ngerjain, ngetes di latar belakang tanpa nyampah log di chat, lalu kasih ringkasan **`Before -> After` + batasan agent**.
-
-### 4. Mau SUPER HEMAT Kuota (Step-by-Step + Arahan Ganti Model)
-- **Kamu ketik:** **`gas jalankan step by step`**
-- **Yang terjadi:**
-  - AI cuma kerjain **Step 1**, cek hasilnya, lalu **berhenti**.
-  - AI ngasih instruksi jelas: *"Untuk Step 2, ganti model ke **[Nama Model]** Thinking **[High/Medium/Low]**, lalu ketik `lanjut`."*
-  - Kamu ganti model -> ketik **`lanjut`** -> ulangi terus sampai beres!
-
-### 5. Mau Cepet Beres SEKALIGUS Tanpa Ditanya-Tanya
-- **Kamu ketik:** **`jalankan sekaligus tanpa membuat kesalahan`**
-- **Yang terjadi:**
-  - Di awal, AI cukup **1 kali** menyarankan 1 model terkuat milikmu.
-  - Setelah kamu pakai / konfirmasi jalan, AI **beresin Step 1 sampai tamat sekaligus** tanpa ganggu nyuruh ganti model lagi.
-
-### 6. Kuota Habis di 1 App, Mau Pindah ke App AI Lain
-Misal pagi pakai **Antigravity / Claude Code**, siangnya kuota habis mau lanjut di **Codex / OpenCode / Cursor** pada folder project yang sama:
-- **Kamu ketik (di app baru):** `"Lanjutkan dari .ai-records/HANDOFF_CAPSULE.md dan BLUEPRINT.md"`
-- **Yang terjadi:** AI baru langsung nyambung di step terakhir tanpa kamu harus cerita ulang dari awal!
-
-### 7. Mau Digabung (Mix) dengan Skill Lain & Takut Bentrok
-Misal kamu punya skill UI, skill Next.js, aturan tim (`CLAUDE.md`/`.cursor/rules`), atau folder skill di drive lain (`D:\Skill-Lain\...`):
-- **Kalau skill-nya di folder project/global standar:** otomatis terdeteksi & disinkronkan sendiri, kamu gak perlu ngapa-ngapain.
-- **Kalau skill-nya di folder bebas luar project:** cukup ketik ke AI:
-  > `"Hubungkan skill di folder D:\Skill-Lain\nama-skill dan sinkronkan dengan skill-agent-now"`
-- **Kalau aturannya saling bentrok, apa yang terjadi?**
-  AI otomatis ambil **Jalan Tengah yang Aman**:
-  1. **Soal keamanan / hapus / `git push`:** aturan paling aman selalu menang (gak bakal hapus/push diam-diam).
-  2. **Soal framework / kodingan spesifik:** skill domain & isi `package.json` project-mu yang diikuti, sedangkan `SKILL-AGENT-NOW` tetap jaga hemat token, anti-halusinasi, testing, & catatan.
-  3. **Soal gaya jawaban (panjang vs singkat):** semua poin penting skill lain tetap ditulis padat di dalam laporan 4 blok (tanpa basa-basi & tanpa cetak ulang kode lama).
-  4. **Kalau benar-benar buntu (2 aturan berlawanan keras):** AI tanya **1 kali** cuma 2 baris + saran jalan tengah, lalu menyimpan keputusanmu agar semua aplikasi AI lain ikut patuh selamanya.
-
-### 8. Cuma Mau Tanya-Jawab / Konsultasi / Non-Coding
-- **Kamu ketik:** pertanyaan bebas seperti biasa (misal `"mending pakai Supabase atau PostgreSQL VPS?"` atau `"bikinin SOP marketing"`).
-- **Yang terjadi:** AI tidak baca-baca file project yang gak perlu (0 pemborosan token) dan langsung jawab padat dengan opsi + 1 rekomendasi terbaik.
-
-### 9. Tiba-Tiba Di 1 Chat AI Kelihatan Lupa / Gak Nurut Aturan
-- **Kamu ketik:** `"Patuhi SKILL-AGENT-NOW: hemat token, cek Before->After, dan catat ke .ai-records/"`
-- **Yang terjadi:** AI langsung kembali ke jalur disiplin.
-
-### 10. Aplikasi AI Kamu Rilis Model Baru / Kamu Ganti Langganan
-- **Kamu ketik:** `"Update daftar model saya dengan screenshot terbaru ini"` *(sambil kirim screenshot baru)*.
-- **Yang terjadi:** `MODELS_REGISTRY.md` lokal & global langsung diperbarui.
-
-### 11. Mau Update SKILL-AGENT-NOW ke Versi Terbaru
-Buka terminal di folder hasil `git clone` `SKILL-AGENT-NOW` dulu, lalu jalankan:
-```bash
-git pull
-python scripts/install_universal.py --global --doctor
-```
-*(Daftar model dari screenshot kamu **tidak akan terhapus**.)*
-
----
-
-## Bagian 4 — Kalau Ada Masalah (Troubleshooting Cepat)
-
-| Masalah | Solusi 10 Detik |
+| Aplikasi AI | Cara Panggil |
 | :--- | :--- |
-| `python is not recognized` (Windows) | Install Python dari `python.org`, **centang `Add Python to PATH`**, lalu restart PowerShell. Di macOS/Linux pakai `python3`. |
-| `git is not recognized` | Pakai **Kondisi 2 (Download ZIP)** — tidak butuh Git sama sekali. |
-| Sudah install, tapi AI tetap gak kenal skill | Pastikan kamu **buka chat baru / restart aplikasi AI** setelah install `--global`. |
-| Di project baru AI masih minta screenshot model | Cek apakah langkah 1 (simpan screenshot) sudah dijalankan lewat `--global`. Jika cuma chat web, browser memang gak punya akses disk laptop — tempel daftar model sekali di *Custom Instructions*. |
-| Error `No such file or directory` saat jalankan perintah `--project` | Kamu belum pernah menjalankan `--global` (Kondisi 1–3). Jalankan `--global` sekali dulu. |
+| **Antigravity** | `/skill-agent-now` atau `@skill-agent-now` |
+| **Claude Code / OpenCode** | `/skill-agent-now` |
+| **OpenAI Codex** | `$skill-agent-now` |
+| **Cursor / Windsurf** | `@skill-agent-now` *(atau `/skill-agent-now`)* |
+| **Cline / Roo / Kilo / Copilot** | Ketik `"Aktifkan skill-agent-now"` (atau `@skill-agent-now`) |
+| **AI Web (ChatGPT, dll.)** | Kirim `/skill-agent-now` *(setelah `PORTABLE_CAPSULE.md` dipasang)* |
+
+**Catatan Penting:** Kamu cukup ketik **`/skill-agent-now`** atau **`@skill-agent-now`** **sendirian tanpa perlu ngetik prompt tambahan apa pun!**
 
 ---
 
-## Bagian 5 — Tenang, Kamu Gak Perlu Hafal Perintah Teknis!
+## Bagian 3 — Apa yang Terjadi Saat Kamu Memanggil `@skill-agent-now` / `/skill-agent-now`? (Semua Kemungkinan)
 
-File-file di dalam `.ai-records/` (`ACTIVE_STATE.md`, `BLUEPRINT.md`, `WORK_LOG.md`, `MISTAKES_GUARD.md`, `LINKED_SKILLS.md`, `HANDOFF_CAPSULE.md`, `logs/last_run.log`) **diurus otomatis oleh AI-nya**, bukan oleh kamu.
+### Kasus A: Project Kamu SUDAH JADI / Sudah Ada Isinya (Zero-Prompt Auto-Scan!)
+Kamu tinggal buka folder project lamamu di VS Code/IDE → ketik **`/skill-agent-now`** (atau **`@skill-agent-now`**) → **Enter**. **Udah, gak perlu jelasin apa-apa!**
 
-*(Opsional — hanya untuk yang suka cek manual lewat terminal)*:
+Skill ini otomatis menjalankan **`san_engine.py onboard .`** di latar belakang (**0 token log**!) dan langsung membuat **memori lengkap** di dalam folder `.ai-records/`:
+- **`PROJECT_MEMORY.md`** → rangkuman stack, framework, perintah run/build/test, daftar route/API, tabel database, `TODO`/`FIXME`, riwayat commit Git (*apa aja yang sudah dikerjain*), dan struktur seluruh folder.
+- **`CODEBASE_MAP.md`** → peta cepat tiap file → peran → jumlah baris → nama fungsi/class/export penting (jadi nanti AI langsung loncat ke file yang tepat tanpa baca ulang semua!).
+- **`BLUEPRINT.md`** → daftar `[x]` apa yang **sudah selesai** + saran langkah selanjutnya & ide pengembangan (tidak akan menimpa `BLUEPRINT.md` kalau kamu sudah punya sendiri).
+- **`ACTIVE_STATE.md` & `WORK_LOG.md`** → mencatat kondisi baseline & riwayat pekerjaan.
+- **`HANDOFF_CAPSULE.md`** → ringkasan 20 baris kalau suatu hari kamu mau pindah ke aplikasi AI lain (misal Antigravity → Codex → OpenCode).
+- **Cepat & Hemat (Smart Cache):** Kalau dipanggil lagi di project yang sama dan file belum berubah, engine otomatis pakai *cache* (`project_fingerprint.json`) jadi **gak buang waktu maupun token!** *(Mau paksa scan ulang total? Suruh AI jalankan `onboard . --force`.)*
+
+Setelah itu AI langsung kasih laporan singkat: *"Oh project ini pakai stack X, sudah punya Y route & Z fitur, terakhir ngerjain commit ini, mau lanjut apa?"* — **gak ada lagi drama AI linglung!**
+
+### Kasus B: Folder Kamu MASIH KOSONG (Project Baru)
+Kamu buat folder kosong baru → buka di VS Code/IDE → ketik **`/skill-agent-now`** (atau langsung bareng ide: `"/skill-agent-now mau bikin web booking cafe"`).
+- AI langsung tanya mau bikin apa *(atau kalau sudah disebut, langsung rapiin prompt pendekmu + kasih 1 paket rekomendasi stack + pilihan bahasa, framework, database, & target deploy)*.
+- Setelah sepakat, AI bikin **`.ai-records/BLUEPRINT.md`** lengkap dengan **Ide Tambahan Otomatis**.
+
+### Kasus C: Pertama Kali Banget Dipakai (Onboarding Screenshot Model)
+Kalau daftar model belum tersimpan (`UNCONFIGURED`), AI akan minta **1 kali** screenshot daftar model AI + opsi *Thinking* di aplikasimu.
+- Kirim screenshot-nya → AI otomatis bagi ke **`LIGHT`** (hemat), **`BALANCED`** (harian), dan **`HEAVY`** (terkuat), lalu menyimpannya **global**. Di project berikutnya **tidak perlu kirim screenshot lagi**.
+
+### Kasus D: Saat Mulai Eksekusi Tugas — Pilih 2 Mode
+1. **Hemat Kuota Maksimal:** Ketik **`gas jalankan step by step`**
+   → AI kerjain 1 step, tes latar belakang (~0 token), berhenti, lalu ngarahin ganti model & *thinking* buat step berikutnya. Kamu ganti model → balas `lanjut`.
+2. **Cepat Beres Sekaligus:** Ketik **`jalankan sekaligus tanpa membuat kesalahan`**
+   → AI rekomendasikan 1 model terkuat **sekali di awal**, lalu beresin Step 1 sampai tamat tanpa berhenti nyuruh ganti model lagi.
+
+### Kasus E: Pindah Aplikasi AI di Tengah Project (Kuota Habis)
+Buka folder project yang sama di aplikasi AI lain (misal Antigravity → Codex/Cursor/OpenCode) → ketik **`/skill-agent-now`**. AI baru otomatis baca `HANDOFF_CAPSULE.md`, `PROJECT_MEMORY.md`, dan `CODEBASE_MAP.md` — **langsung nyambung!**
+
+### Kasus F: Digabung (Mix) dengan Skill Lain & Kalau Aturan Bentrok
+- Skill di folder standar otomatis terindeks ke **`.ai-records/LINKED_SKILLS.md`**.
+- Skill di folder bebas luar project? Ketik: `"Hubungkan skill di D:\Folder-Skill-Lain dan sinkronkan"`.
+- **Kalau aturannya saling bentrok**, AI otomatis pakai **Jalan Tengah Aman**:
+  1. Keamanan / hapus / `git push` → aturan paling aman menang.
+  2. Framework / pola kode → skill domain & isi `package.json` project-mu menang; `SKILL-AGENT-NOW` tetap jaga hemat token, `PREP-V`, dan catatan.
+  3. Format laporan (panjang vs singkat) → poin penting skill lain diringkas padat di dalam laporan 4 blok `Before -> After`.
+  4. Deadlock keras → tanya 1x cuma 2 baris + saran jalan tengah, lalu dikunci lewat `resolve-conflict`.
+
+### Kasus G: Update Versi Terbaru dari GitHub
+Jika folder clone masih ada, masuk ke sana lalu jalankan `git pull` + `python scripts/install_universal.py --global --doctor`. *(Kalau sudah dihapus, tinggal clone ulang & jalankan perintah instal — `MODELS_REGISTRY.md` global kamu **tetap aman gak terhapus!**)*
+
+---
+
+## Bagian 4 — Troubleshooting 10 Detik
+
+| Masalah | Solusi |
+| :--- | :--- |
+| `python not recognized` | Install Python dari `python.org`, **centang `Add Python to PATH`**, restart PowerShell. Di Mac/Linux pakai `python3`. |
+| `git not recognized` | Pakai **Kondisi 2 (Download ZIP)**. |
+| Ketik `/skill-agent-now` belum muncul di daftar | Pastikan sudah **tutup & buka ulang** app AI setelah install `--global`. |
+| Punya project lama, file `.env` aman? | **Aman 100%.** Scanner **tidak pernah membaca isi file `.env`**, `*.key`, `*.pem`, atau file rahasia lainnya (hanya nama kunci dari `.env.example`). |
+| Folder project raksasa (`node_modules` / `dist`) bikin lama? | **Tidak.** `node_modules`, `.git`, `dist`, `build`, `venv`, `target`, file biner & lockfile **otomatis dilewati**. |
+
+---
+
+## Bagian 5 — Cheatsheet Perintah Opsional (Biasanya Diurus AI Sendiri)
 ```bash
-# Cek kondisi instalasi & hemat token
+# Cek status instalasi, mode aktif (ON-DEMAND / ALWAYS-ON) & ukuran token
 python "~/.skill-agent-now/scripts/install_universal.py" --doctor
 
-# Lihat total token yang sudah berhasil dihemat di project ini
-python "~/.skill-agent-now/scripts/san_engine.py" stats --cwd .
+# Scan / onboard ulang project lama secara paksa
+python "~/.skill-agent-now/scripts/san_engine.py" onboard . --force
 
-# Tes/lint/build paralel versi irit token secara manual
+# Tes/lint/build paralel versi irit token
 python "~/.skill-agent-now/scripts/san_engine.py" verify .
 
-# Paksa hubungkan skill dari folder luar secara manual
-python "~/.skill-agent-now/scripts/san_engine.py" link-skill "D:\Folder-Skill-Lain" --cwd .
-
-# Kunci keputusan jalan tengah antar 2 skill secara manual
-python "~/.skill-agent-now/scripts/san_engine.py" resolve-conflict --cwd . --skills "skill-A vs skill-B" --decision "Aturan jalan tengah"
+# Cek total token yang berhasil dihemat
+python "~/.skill-agent-now/scripts/san_engine.py" stats --cwd .
 ```

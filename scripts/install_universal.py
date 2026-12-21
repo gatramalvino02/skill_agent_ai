@@ -83,18 +83,36 @@ def upsert_managed_block(target_file: Path, block_body: str, header_if_new: str 
         target_file.write_text(prefix + wrapped, encoding="utf-8")
 
 
-def build_compact_pointer_block(skill_path_hint: str, engine_path_hint: str) -> str:
-    return f"""## SKILL-AGENT-NOW — Active Universal Operating Kernel (Auto-On)
+def remove_managed_block(target_file: Path) -> bool:
+    """Safely remove ONLY SKILL-AGENT-NOW's managed block, preserving any user rules. Deletes file only if empty."""
+    if not target_file.exists():
+        return False
+    existing = target_file.read_text(encoding="utf-8", errors="replace")
+    pattern = re.compile(
+        rf"\n*{re.escape(MARKER_BEGIN)}.*?{re.escape(MARKER_END)}\n*",
+        re.DOTALL,
+    )
+    if not pattern.search(existing):
+        return False
+    cleaned = pattern.sub("\n\n", existing).strip()
+    if not cleaned:
+        target_file.unlink()
+    else:
+        target_file.write_text(cleaned + "\n", encoding="utf-8")
+    return True
 
-Follow all rules in `{skill_path_hint}` on **every turn** automatically (no repeated `/skill-agent-now` or `@skill-agent-now` command required):
+
+def build_compact_pointer_block(skill_path_hint: str, engine_path_hint: str) -> str:
+    return f"""## SKILL-AGENT-NOW — Active Universal Operating Kernel
+
+Follow all rules in `{skill_path_hint}`:
+0. **Zero-Prompt Project Onboarding**: When invoked on a folder (especially an existing built project), run `python "{engine_path_hint}" onboard .` first so `.ai-records/{{PROJECT_MEMORY,CODEBASE_MAP,BLUEPRINT,ACTIVE_STATE,WORK_LOG,HANDOFF_CAPSULE}}.md` are built automatically at 0 LLM token cost.
 1. **Model Onboarding**: Check `.ai-records/MODELS_REGISTRY.md` (or `~/.skill-agent-now/MODELS_REGISTRY.md`). If `UNCONFIGURED`, ask ONCE for a **screenshot** (or list) of available models + thinking levels, rank `LIGHT` / `BALANCED` / `HEAVY`, and save.
-2. **100% Prompt Compliance (`R1..Rn`) & Prompt Rescue**: Fulfill every prompt requirement with zero silent skips. Rescue minimal/vague prompts with a 2-line Prompt Upgrade + Best Solution; for new greenfield projects present a **Recommended Default Stack + Choice Matrix** (Language, Framework, DB, Integrations, Deploy Target).
-3. **Living `BLUEPRINT.md`**: After brainstorming/stack selection, write `.ai-records/BLUEPRINT.md` including `[ ] Step 1..N` tier tags + **Proactive AI Value-Add Ideas** (*Quick Wins* & *Phase 2*).
-4. **Dual Execution Modes**:
-   - `"gas jalankan step by step"` -> Run 1 step, verify, record, PAUSE, and recommend exact **Model + Thinking** switch for next step.
-   - `"jalankan sekaligus tanpa membuat kesalahan"` -> Recommend 1 top reliable Model + Thinking once, then execute all steps `1..N` continuously without per-step switch prompts.
-5. **Safe Multi-Skill Sync & Middle-Ground Conflict Mediation**: Harmonize with sibling skills (`.ai-records/LINKED_SKILLS.md`). Domain skills govern *framework/domain patterns*; this kernel governs *token economy, `PREP-V`, verification, and records*. If rules clash: non-destructive safety wins -> repo/domain specificity beats generic defaults -> synthesize required domain outputs concisely -> on true deadlock ask 1 two-line tie-breaker and save via `resolve-conflict`.
-6. **Token Economy, `PREP-V` & Zero-Noise Background Runner**: Load `modules/*.md` lazily, verify imports/paths before coding, run checks in parallel via `python "{engine_path_hint}" verify .` (raw logs on disk = `0` LLM tokens), update `.ai-records/` via `record`, and end replies with the concise **4-Block Report** (*Summary & Concept | Before -> After | Done vs Agent Limitations | Next Step*)."""
+2. **100% Prompt Compliance (`R1..Rn`) & Prompt Rescue**: Fulfill every prompt requirement with zero silent skips. Rescue minimal/vague prompts with a 2-line Prompt Upgrade + Best Solution; for new greenfield projects present a **Recommended Default Stack + Choice Matrix**.
+3. **Living `BLUEPRINT.md`**: Keep `.ai-records/BLUEPRINT.md` updated with baseline `[x]` / `[ ] Step 1..N` tier tags + **Proactive AI Value-Add Ideas** (*Quick Wins* & *Phase 2*).
+4. **Dual Execution Modes**: `"gas jalankan step by step"` (1 step + model switch guide) vs `"jalankan sekaligus tanpa membuat kesalahan"` (1 top model recommendation once, then run all steps continuously).
+5. **Safe Multi-Skill Sync & Conflict Mediation**: Harmonize with `.ai-records/LINKED_SKILLS.md` (safety wins -> specificity wins -> concise merge -> 2-line deadlock tie-breaker via `resolve-conflict`).
+6. **Token Economy, `PREP-V` & Zero-Noise Background Runner**: Load `modules/*.md` lazily, run checks via `python "{engine_path_hint}" verify .`, log via `record`, and end with the concise **4-Block Report**."""
 
 
 def global_targets(home: Path) -> List[Tuple[str, Path]]:
@@ -115,9 +133,19 @@ def global_targets(home: Path) -> List[Tuple[str, Path]]:
     return targets
 
 
-def install_global(src_root: Path, sync_global_steering: bool = True) -> List[Tuple[str, Path]]:
+def global_steering_files(home: Path) -> List[Tuple[str, Path]]:
+    return [
+        ("Claude Global CLAUDE.md", home / ".claude" / "CLAUDE.md"),
+        ("Codex Global AGENTS.md", home / ".codex" / "AGENTS.md"),
+        ("OpenCode Global AGENTS.md", home / ".config" / "opencode" / "AGENTS.md"),
+        ("Antigravity Global GEMINI.md", home / ".gemini" / "GEMINI.md"),
+    ]
+
+
+def install_global(src_root: Path, sync_global_steering: bool = False) -> Tuple[List[Tuple[str, Path]], List[str]]:
     home = global_home_override()
     installed: List[Tuple[str, Path]] = []
+    removed_steering: List[str] = []
 
     # Preserve existing global MODELS_REGISTRY.md if already configured
     hub = home / ".skill-agent-now"
@@ -136,17 +164,16 @@ def install_global(src_root: Path, sync_global_steering: bool = True) -> List[Tu
         engine_path = (hub / "scripts" / "san_engine.py").as_posix()
         skill_path = (hub / "SKILL.md").as_posix()
         block = build_compact_pointer_block(skill_path, engine_path)
-        # Non-destructively register global steering where tools look for global AGENTS.md / CLAUDE.md
-        for steering_label, steering_file in [
-            ("Claude Global CLAUDE.md", home / ".claude" / "CLAUDE.md"),
-            ("Codex Global AGENTS.md", home / ".codex" / "AGENTS.md"),
-            ("OpenCode Global AGENTS.md", home / ".config" / "opencode" / "AGENTS.md"),
-            ("Antigravity Global GEMINI.md", home / ".gemini" / "GEMINI.md"),
-        ]:
+        for steering_label, steering_file in global_steering_files(home):
             upsert_managed_block(steering_file, block)
             installed.append((steering_label, steering_file))
+    else:
+        # Clean default: explicit on-demand invoke (@skill-agent-now / /skill-agent-now / $skill-agent-now)
+        for steering_label, steering_file in global_steering_files(home):
+            if remove_managed_block(steering_file):
+                removed_steering.append(f"{steering_label}: {steering_file}")
 
-    return installed
+    return installed, removed_steering
 
 
 def install_project(
@@ -318,6 +345,16 @@ def run_doctor(src_root: Path, project_dir: Path | None) -> int:
     ]
     print(f"DOCTOR: Global installs present = {len(active_globals)} ({', '.join(active_globals) if active_globals else 'none yet'})")
 
+    steering_active = [
+        label
+        for label, sf in global_steering_files(home)
+        if sf.exists() and MARKER_BEGIN in sf.read_text(encoding="utf-8", errors="ignore")
+    ]
+    if steering_active:
+        print(f"DOCTOR: Activation Mode = ALWAYS-ON ({len(steering_active)} global steering files)")
+    else:
+        print("DOCTOR: Activation Mode = ON-DEMAND (@skill-agent-now / /skill-agent-now / $skill-agent-now)")
+
     g_models = home / ".skill-agent-now" / "MODELS_REGISTRY.md"
     if g_models.exists() and re.search(
         r"^status:\s*CONFIGURED\b",
@@ -339,8 +376,9 @@ def run_doctor(src_root: Path, project_dir: Path | None) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="SKILL-AGENT-NOW Universal Multi-Agent Installer")
-    p.add_argument("--global", dest="do_global", action="store_true", help="One-time global install across all AI agents on this machine")
-    p.add_argument("--no-global-steering", action="store_true", help="Skip updating global CLAUDE.md / AGENTS.md / GEMINI.md")
+    p.add_argument("--global", dest="do_global", action="store_true", help="One-time global install across all AI agents (on-demand @/$/ invoke by default)")
+    p.add_argument("--always-on", action="store_true", help="Opt-in: inject SKILL-AGENT-NOW into global CLAUDE.md / AGENTS.md / GEMINI.md so it runs every turn automatically")
+    p.add_argument("--no-global-steering", action="store_true", help="Deprecated alias (on-demand is now the default)")
     p.add_argument("--project", default="", help="Install workspace adapters into target project directory")
     p.add_argument(
         "--adapters",
@@ -367,10 +405,16 @@ def main() -> int:
         print(f"PACKAGED REPO SKILL -> {dest}")
 
     if args.do_global:
-        installed = install_global(src, sync_global_steering=not args.no_global_steering)
-        print(f"GLOBAL INSTALL COMPLETE [{len(installed)} targets synced]:")
+        want_steering = bool(args.always_on and not args.no_global_steering)
+        installed, removed_steering = install_global(src, sync_global_steering=want_steering)
+        mode_lbl = "ALWAYS-ON" if want_steering else "ON-DEMAND (@skill-agent-now / /skill-agent-now)"
+        print(f"GLOBAL INSTALL COMPLETE [{len(installed)} targets synced | mode={mode_lbl}]:")
         for label, path in installed:
             print(f"  + {label}: {path}")
+        if removed_steering:
+            print(f"  ~ Cleaned {len(removed_steering)} global always-on steering block(s) (switched to explicit invoke):")
+            for r in removed_steering:
+                print(f"    - {r}")
 
     if args.project:
         proj_path = Path(args.project)

@@ -42,6 +42,9 @@ class TestSkillAgentNow(unittest.TestCase):
             "Before -> After",
             "LINKED_SKILLS.md",
             "R1..Rn",
+            "onboard .",
+            "@skill-agent-now",
+            "/skill-agent-now",
         ]
         for phrase in required_phrases:
             self.assertIn(phrase, skill_text, f"Missing required kernel contract: {phrase}")
@@ -209,15 +212,34 @@ class TestSkillAgentNow(unittest.TestCase):
 
             # Pre-populate existing project CLAUDE.md to prove non-destructive merge!
             (proj / "CLAUDE.md").write_text("# Team Custom Rules\n- Keep Legacy API v1 intact.\n", encoding="utf-8")
+            # Pre-populate global CLAUDE.md with user rule + old auto-on block to prove safe cleanup on default ON-DEMAND mode!
+            (fake_home / ".claude").mkdir(parents=True)
+            (fake_home / ".claude" / "CLAUDE.md").write_text(
+                "# My Global Rule\n- Prefer Indonesian replies.\n\n"
+                "<!-- BEGIN SKILL-AGENT-NOW -->\nold auto block\n<!-- END SKILL-AGENT-NOW -->\n",
+                encoding="utf-8",
+            )
 
             env = {"SAN_USER_HOME": str(fake_home), "SAN_GLOBAL_HOME": str(fake_home / ".skill-agent-now")}
             rg = run_py(INSTALLER, ["--global"], env=env)
             self.assertEqual(rg.returncode, 0, rg.stderr)
+            self.assertIn("mode=ON-DEMAND", rg.stdout)
             self.assertTrue((fake_home / ".agents" / "skills" / "skill-agent-now" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".claude" / "skills" / "skill-agent-now" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".codex" / "skills" / "skill-agent-now" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".config" / "opencode" / "skills" / "skill-agent-now" / "SKILL.md").exists())
             self.assertTrue((fake_home / ".gemini" / "config" / "skills" / "skill-agent-now" / "SKILL.md").exists())
+            # Default ON-DEMAND removes only our managed block, keeping user's custom global rule!
+            cleaned_global_claude = (fake_home / ".claude" / "CLAUDE.md").read_text(encoding="utf-8")
+            self.assertIn("Prefer Indonesian replies.", cleaned_global_claude)
+            self.assertNotIn("BEGIN SKILL-AGENT-NOW", cleaned_global_claude)
+            self.assertFalse((fake_home / ".gemini" / "GEMINI.md").exists())
+
+            # Opt-in --always-on should write global steering files cleanly
+            rg_on = run_py(INSTALLER, ["--global", "--always-on"], env=env)
+            self.assertEqual(rg_on.returncode, 0, rg_on.stderr)
+            self.assertIn("mode=ALWAYS-ON", rg_on.stdout)
+            self.assertTrue((fake_home / ".gemini" / "GEMINI.md").exists())
 
             rp = run_py(
                 INSTALLER,
@@ -274,6 +296,93 @@ class TestSkillAgentNow(unittest.TestCase):
             re_linked = (proj / ".ai-records" / "LINKED_SKILLS.md").read_text(encoding="utf-8")
             self.assertIn("strict-tdd-autocommit vs skill-agent-now", re_linked)
             self.assertIn("require user confirmation before git push", re_linked)
+
+    def test_10_onboard_greenfield_empty_folder(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty_proj = Path(tmp) / "new_empty_app"
+            empty_proj.mkdir()
+            env = {"SAN_GLOBAL_HOME": str(Path(tmp) / "ghub")}
+            res = run_py(ENGINE, ["onboard", "--cwd", str(empty_proj)], env=env)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("ONBOARD [type=GREENFIELD | files=0", res.stdout)
+
+    def test_11_onboard_brownfield_deep_scan_cache_and_secret_safety(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj = tmp_path / "existing_saas"
+            (proj / "src" / "app" / "api" / "orders").mkdir(parents=True)
+            (proj / "prisma").mkdir()
+            (proj / "backend").mkdir()
+            (proj / "tests").mkdir()
+
+            (proj / "README.md").write_text("# CafePOS Pro\nModern cafe ordering and inventory web platform.\n", encoding="utf-8")
+            (proj / "package.json").write_text(
+                '{"name": "cafepos-pro", "scripts": {"dev": "next dev", "test": "vitest"}, '
+                '"dependencies": {"next": "15.0.0", "react": "19.0.0", "@prisma/client": "6.0.0"}}',
+                encoding="utf-8",
+            )
+            (proj / "tsconfig.json").write_text("{}", encoding="utf-8")
+            (proj / "src" / "app" / "api" / "orders" / "route.ts").write_text(
+                "export async function GET() { return Response.json([]); }\n"
+                "export async function POST() { return Response.json({ok: true}); }\n",
+                encoding="utf-8",
+            )
+            (proj / "prisma" / "schema.prisma").write_text(
+                "model Order {\n  id String @id\n}\nmodel MenuItem {\n  id String @id\n}\n",
+                encoding="utf-8",
+            )
+            (proj / "backend" / "main.py").write_text(
+                '"""Order worker service."""\nclass OrderProcessor:\n    pass\ndef sync_inventory():\n    # TODO: add retry backoff\n    return True\n@app.get("/health")\ndef health():\n    return {"ok": True}\n',
+                encoding="utf-8",
+            )
+            (proj / "tests" / "test_worker.py").write_text("def test_ok():\n    assert 1 == 1\n", encoding="utf-8")
+            (proj / ".env").write_text("STRIPE_SECRET_KEY=sk_live_SUPERSECRET_DO_NOT_LEAK\n", encoding="utf-8")
+            (proj / ".env.example").write_text("DATABASE_URL=\nSTRIPE_SECRET_KEY=\n", encoding="utf-8")
+
+            # Init git repo + commit for git forensics test
+            subprocess.run(["git", "init", "-b", "main"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "add", "README.md", "package.json"], cwd=str(proj), capture_output=True)
+            subprocess.run(["git", "commit", "-m", "feat: initial cafepos scaffold"], cwd=str(proj), capture_output=True)
+
+            env = {"SAN_GLOBAL_HOME": str(tmp_path / "ghub")}
+            r1 = run_py(ENGINE, ["onboard", "--cwd", str(proj)], env=env)
+            self.assertEqual(r1.returncode, 0, r1.stdout + r1.stderr)
+            self.assertIn("type=BROWNFIELD | cached=MISS", r1.stdout)
+            self.assertIn("Next.js", r1.stdout)
+
+            pm = (proj / ".ai-records" / "PROJECT_MEMORY.md").read_text(encoding="utf-8")
+            cm = (proj / ".ai-records" / "CODEBASE_MAP.md").read_text(encoding="utf-8")
+            bp = (proj / ".ai-records" / "BLUEPRINT.md").read_text(encoding="utf-8")
+            active_lines = (proj / ".ai-records" / "ACTIVE_STATE.md").read_text(encoding="utf-8").splitlines()
+
+            self.assertIn("cafepos-pro", pm)
+            self.assertIn("API /api/orders", pm)
+            self.assertIn("GET /health", pm)
+            self.assertIn("Order", pm)
+            self.assertIn("MenuItem", pm)
+            self.assertIn("feat: initial cafepos scaffold", pm)
+            self.assertIn("TODO: add retry backoff", pm)
+            self.assertIn("DATABASE_URL", pm)
+            self.assertNotIn("sk_live_SUPERSECRET_DO_NOT_LEAK", pm)
+            self.assertNotIn("sk_live_SUPERSECRET_DO_NOT_LEAK", cm)
+            self.assertIn("OrderProcessor", cm)
+            self.assertIn("- [x]", bp)
+            self.assertLessEqual(len(active_lines), 35)
+
+            # Second run should hit fingerprint cache (0 rescan work!)
+            r2 = run_py(ENGINE, ["onboard", "--cwd", str(proj)], env=env)
+            self.assertEqual(r2.returncode, 0)
+            self.assertIn("cached=HIT", r2.stdout)
+
+            # Customized BLUEPRINT.md must NOT be overwritten on --force rescan!
+            (proj / ".ai-records" / "BLUEPRINT.md").write_text("# Custom Blueprint\nstatus: ACTIVE\n- My custom plan\n", encoding="utf-8")
+            r3 = run_py(ENGINE, ["scan", "--cwd", str(proj), "--force"], env=env)
+            self.assertEqual(r3.returncode, 0)
+            self.assertIn("cached=MISS", r3.stdout)
+            self.assertIn("blueprint=KEPT_EXISTING", r3.stdout)
+            self.assertIn("My custom plan", (proj / ".ai-records" / "BLUEPRINT.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
