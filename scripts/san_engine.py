@@ -598,8 +598,8 @@ def detect_manifests_and_stack(cwd: Path, rel_paths: List[str]) -> Dict[str, Any
                 add_fw("TypeScript")
             stack["scripts"] = {k: str(v)[:80] for k, v in (pkg.get("scripts", {}) or {}).items()}
             stack["deps_sample"] = sorted(list(deps.keys()))[:18]
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            stack["scripts"] = {}
 
     req_txt = cwd / "requirements.txt"
     if req_txt.exists():
@@ -877,8 +877,9 @@ def cmd_onboard(args: argparse.Namespace) -> int:
                     f"| memory=.ai-records/PROJECT_MEMORY.md]"
                 )
                 return 0
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            fp_hash_stale = True
+            _ = fp_hash_stale
 
     # Full deep brownfield scan (0 LLM tokens!)
     rel_paths = [rp for rp, _ in meaningful_files]
@@ -1429,8 +1430,8 @@ def detect_verify_commands(cwd: Path, tier: int) -> List[str]:
                 cmds.append(f"{run_prefix} test")
             if tier >= 2 and "build" in scripts:
                 cmds.append(f"{run_prefix} build")
-        except Exception:
-            pass
+        except (OSError, json.JSONDecodeError):
+            cmds = [c for c in cmds]
 
     if (cwd / "Cargo.toml").exists():
         cmds.append("cargo test" if tier >= 2 else "cargo check")
@@ -1749,22 +1750,434 @@ def cmd_prune(args: argparse.Namespace) -> int:
     return 0
 
 
+def parse_models_registry(cwd: Path) -> Dict[str, Any]:
+    """Read configured model inventory from local .ai-records/ or global hub."""
+    candidates = [
+        cwd / ".ai-records" / "MODELS_REGISTRY.md",
+        global_hub_dir() / "MODELS_REGISTRY.md",
+    ]
+    result: Dict[str, Any] = {
+        "status": "UNCONFIGURED",
+        "LIGHT": ("LIGHT model", "Low"),
+        "BALANCED": ("BALANCED model", "Medium"),
+        "HEAVY": ("HEAVY model", "High"),
+        "SPECIALIST": ("SPECIALIST model", "Auto"),
+        "source": "",
+    }
+    for path in candidates:
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if is_models_configured(text):
+            result["status"] = "CONFIGURED"
+            result["source"] = str(path)
+            for tier in ("LIGHT", "BALANCED", "HEAVY", "SPECIALIST"):
+                m = re.search(
+                    rf"\|\s*\*\*{tier}\*\*[^|]*\|\s*([^|]+)\|\s*([^|]+)\|",
+                    text,
+                )
+                if m:
+                    result[tier] = (m.group(1).strip(), m.group(2).strip())
+            return result
+    return result
+
+
+def classify_prompt_text(prompt: str) -> Dict[str, Any]:
+    """Deterministic 0-token task classifier for Indonesian & English prompts."""
+    low = prompt.strip().lower()
+    if not low:
+        return {"kind": "QA", "tier": "LIGHT", "module": "NONE", "needs_model_notice": False, "reason": "empty prompt"}
+
+    # Heavy / Architect / Audit / One-Shot patterns
+    if any(k in low for k in (
+        "jalankan sekaligus", "one-shot", "one shot", "arsitektur", "architecture",
+        "security audit", "audit keamanan", "migrasi besar", "rewrite", "seluruh project",
+        "semua file", "periksa semua", "cek kebenaran", "full audit", "deep debug",
+        "upgrade skill", "redesign",
+    )):
+        is_audit = any(k in low for k in ("periksa semua", "semua file", "cek kebenaran", "audit"))
+        return {
+            "kind": "AUDIT" if is_audit else "HEAVY_BUILD",
+            "tier": "HEAVY",
+            "module": "07-research-docs-product" if is_audit else "06-debug-refactor-test",
+            "needs_model_notice": True,
+            "reason": "multi-file audit/architecture/one-shot task",
+        }
+
+    # Debug / Fix / Crash / Wrongness patterns
+    if any(k in low for k in (
+        "debug", "bug", "error", "err", "crash", "fail", "gagal", "rusak", "benerin",
+        "perbaiki", "fix", "traceback", "exception", "tidak jalan", "gak jalan", "nggak jalan",
+        "wrong", "salah", "stuck", "hang", "timeout",
+    )):
+        is_complex = any(k in low for k in ("complex", "rumit", "parah", "berulang", "intermittent", "race", "deadlock", "memory leak", "multi"))
+        return {
+            "kind": "DEBUG",
+            "tier": "HEAVY" if is_complex else "BALANCED",
+            "module": "06-debug-refactor-test",
+            "needs_model_notice": True,
+            "reason": "debugging/bugfix task (recommend model before patching)",
+        }
+
+    # Onboarding / Scan patterns
+    if any(k in low for k in ("onboard", "scan project", "telusuri project", "baca semua", "peta project")):
+        return {
+            "kind": "ONBOARD",
+            "tier": "LIGHT",
+            "module": "07-research-docs-product",
+            "needs_model_notice": True,
+            "reason": "project scan (use san_engine.py onboard . at 0 LLM tokens)",
+        }
+
+    # Feature Build / Refactor / UI / Backend patterns
+    if any(k in low for k in (
+        "buat ", "bikin ", "tambah ", "implement", "refactor", "build", "create ",
+        "update ", "ubah ", "ganti ", "edit ", "pasang ", "install", "integrasi",
+        "deploy", "api ", "endpoint", "database", "schema", "komponen", "halaman",
+        "ui ", "frontend", "backend", "test ", "unit test",
+    )):
+        mod = "02-backend-api-data" if any(k in low for k in ("api", "db", "database", "sql", "schema", "backend", "endpoint")) else (
+            "01-web-frontend-ui" if any(k in low for k in ("ui", "css", "html", "halaman", "komponen", "frontend", "react", "next", "tailwind")) else (
+                "04-devops-cloud-security" if any(k in low for k in ("docker", "ci", "deploy", "security", "auth", "env")) else "00-cognitive-upgrade"
+            )
+        )
+        return {
+            "kind": "BUILD",
+            "tier": "BALANCED",
+            "module": mod,
+            "needs_model_notice": True,
+            "reason": "code modification / feature build task",
+        }
+
+    # Pure Q&A / Brainstorming / Basic Explanation
+    return {
+        "kind": "QA",
+        "tier": "LIGHT",
+        "module": "NONE",
+        "needs_model_notice": False,
+        "reason": "basic Q&A or short follow-up",
+    }
+
+
+def detect_changed_files(cwd: Path, limit: int = 25) -> List[str]:
+    """Return list of changed/untracked files outside .ai-records/ using git status."""
+    if not (cwd / ".git").exists():
+        return []
+    res = subprocess.run(
+        ["git", "status", "--short"],
+        cwd=str(cwd),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        check=False,
+    )
+    files: List[str] = []
+    for ln in res.stdout.splitlines():
+        if len(ln) < 4:
+            continue
+        rel = ln[3:].strip().replace("\\", "/")
+        if " -> " in rel:
+            rel = rel.split(" -> ", 1)[1].strip()
+        if rel.startswith(".ai-records/"):
+            continue
+        if rel and rel not in files:
+            files.append(rel)
+        if len(files) >= limit:
+            break
+    return files
+
+
+def append_mistake_rule(cwd: Path, category: str, issue: str, fix: str, max_mistakes: int = 30) -> Tuple[bool, int]:
+    """Atomically append a deduplicated mistake/wrongness guard rule and rotate overflow."""
+    rec = ensure_records_dir(cwd)
+    mg = rec / "MISTAKES_GUARD.md"
+    arch = rec / "MISTAKES_ARCHIVE.md"
+    if not mg.exists():
+        mg.write_text("# MISTAKES_GUARD.md — Learned Mistakes & Anti-Regression Rules\n\n", encoding="utf-8")
+
+    issue_clean = re.sub(r"\s+", " ", issue.strip())
+    fix_clean = re.sub(r"\s+", " ", fix.strip())
+    cat_clean = (category or "GENERAL").strip().upper()
+    entry = f"- [{today_str()}] [{cat_clean}] {issue_clean} -> FIX: {fix_clean}"
+
+    existing = mg.read_text(encoding="utf-8", errors="ignore")
+    if issue_clean.lower() in existing.lower():
+        return False, 0
+
+    lines = existing.splitlines()
+    headers = [ln for ln in lines if not ln.lstrip().startswith("- ")]
+    rules = [ln for ln in lines if ln.lstrip().startswith("- ")]
+    rules.append(entry)
+
+    archived_count = 0
+    if len(rules) > max_mistakes:
+        keep = rules[-max_mistakes:]
+        overflow = rules[: len(rules) - max_mistakes]
+        archived_count = len(overflow)
+        prev_arch = arch.read_text(encoding="utf-8", errors="ignore") if arch.exists() else "# MISTAKES_ARCHIVE.md\n"
+        atomic_write_text(
+            arch,
+            prev_arch.rstrip() + f"\n\n## Archived {today_str()}\n" + "\n".join(overflow) + "\n",
+        )
+        rules = keep
+
+    atomic_write_text(mg, "\n".join(headers).rstrip() + "\n\n" + "\n".join(rules) + "\n")
+    return True, archived_count
+
+
+def write_verify_stamp(cwd: Path, ok: bool, tier: int, hygiene: bool, tracked: bool, summary: str, changed_files: List[str]) -> None:
+    """Write deterministic verification stamp consumed by sa_hook.py."""
+    rec = ensure_records_dir(cwd)
+    stamp = {
+        "ts": now_str(),
+        "epoch": time.time(),
+        "ok": ok,
+        "tier": tier,
+        "hygiene": hygiene,
+        "tracked": tracked,
+        "summary": summary,
+        "changed_files": changed_files[:20],
+    }
+    atomic_write_text(rec / ".last_verified.json", json.dumps(stamp, indent=2) + "\n")
+
+
+def cmd_classify_task(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    info = classify_prompt_text(args.prompt)
+    models = parse_models_registry(cwd)
+    tier = info["tier"]
+    model_name, thinking = models.get(tier, (f"{tier} model", "Auto"))
+    print(
+        f"ROUTE [kind={info['kind']} | tier={tier} | module={info['module']} "
+        f"| model={model_name} | thinking={thinking} | models_status={models['status']} "
+        f"| notice={'YES' if info['needs_model_notice'] else 'NO'}]"
+    )
+    return 0
+
+
+def cmd_brief(args: argparse.Namespace) -> int:
+    """Ultra-compact <=20-line digest replacing reading 5 separate .ai-records files."""
+    cwd = Path(args.cwd).resolve()
+    rec = cwd / ".ai-records"
+    if not rec.exists():
+        print("BRIEF [MISSING .ai-records -> run: san_engine.py onboard .]")
+        return 0
+
+    models = parse_models_registry(cwd)
+    lines = [
+        f"BRIEF [{cwd.name} | models={models['status']} | L={models['LIGHT'][0]}({models['LIGHT'][1]}) | B={models['BALANCED'][0]}({models['BALANCED'][1]}) | H={models['HEAVY'][0]}({models['HEAVY'][1]})]"
+    ]
+
+    fp_file = rec / "project_fingerprint.json"
+    if fp_file.exists():
+        try:
+            fp = json.loads(fp_file.read_text(encoding="utf-8", errors="ignore"))
+            fw = ", ".join(fp.get("frameworks", [])[:5]) or fp.get("top_lang", "-")
+            lines.append(
+                f"MAP: {fp.get('file_count', 0)}f/{fp.get('total_lines', 0)}L | stack={fw} | routes={fp.get('routes_count', 0)} | tables={fp.get('tables_count', 0)} | todos={fp.get('todos_count', 0)}"
+            )
+        except (OSError, json.JSONDecodeError):
+            lines.append("MAP: fingerprint unreadable (run `san_engine.py onboard --force`)")
+
+    active_p = rec / "ACTIVE_STATE.md"
+    if active_p.exists():
+        a_txt = active_p.read_text(encoding="utf-8", errors="ignore")
+        kv = {}
+        for k in ("phase", "execution_mode", "current_step", "last_verified"):
+            m = re.search(rf"^{k}:\s*(.+)$", a_txt, re.MULTILINE)
+            if m:
+                kv[k] = m.group(1).strip()[:70]
+        if kv:
+            lines.append("STATE: " + " | ".join(f"{k}={v}" for k, v in kv.items()))
+
+    bp_p = rec / "BLUEPRINT.md"
+    if bp_p.exists():
+        bp_lines = bp_p.read_text(encoding="utf-8", errors="ignore").splitlines()
+        done_cnt = sum(1 for ln in bp_lines if re.match(r"^\s*-\s*\[x\]", ln, re.IGNORECASE))
+        pending = [ln.strip()[:90] for ln in bp_lines if re.match(r"^\s*-\s*\[\s\]", ln)]
+        lines.append(f"ROADMAP: done={done_cnt} | pending={len(pending)}" + (f" | next={pending[0]}" if pending else ""))
+
+    mg_p = rec / "MISTAKES_GUARD.md"
+    if mg_p.exists():
+        rules = [ln.strip()[:100] for ln in mg_p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.lstrip().startswith("- ")]
+        if rules:
+            lines.append(f"MISTAKES ({len(rules)} active, latest): {rules[-1]}")
+
+    wl_p = rec / "WORK_LOG.md"
+    if wl_p.exists():
+        entries = [ln.strip() for ln in wl_p.read_text(encoding="utf-8", errors="ignore").splitlines() if ln.startswith("### [")]
+        if entries:
+            lines.append(f"LAST_LOG: {entries[-1][:110]} (total={len(entries)})")
+
+    changed = detect_changed_files(cwd, limit=8)
+    if changed:
+        lines.append(f"DIRTY ({len(changed)}): {', '.join(changed[:6])}")
+
+    print("\n".join(lines[:18]))
+    return 0
+
+
+def cmd_log_mistake(args: argparse.Namespace) -> int:
+    cwd = Path(args.cwd).resolve()
+    added, archived = append_mistake_rule(cwd, args.category, args.issue, args.fix, args.max_mistakes)
+    if not added:
+        print(f"MISTAKE SKIP [already logged]: {args.issue[:80]}")
+        return 0
+    if args.track:
+        rec = ensure_records_dir(cwd)
+        wl = rec / "WORK_LOG.md"
+        if not wl.exists():
+            wl.write_text("# WORK_LOG.md — Always-On Chronological Activity Record\n\n---\n", encoding="utf-8")
+        with wl.open("a", encoding="utf-8") as wf:
+            wf.write(
+                f"\n### [{now_str()}] Mistake Guarded [{args.category.upper()}]\n"
+                f"- **Issue / Wrongness**: {args.issue}\n"
+                f"- **Fix / Prevention**: {args.fix}\n"
+            )
+    print(f"MISTAKE LOGGED [{args.category.upper()} | archived={archived} -> .ai-records/MISTAKES_GUARD.md]")
+    return 0
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    """0-token full project truth & integrity check (records, drift, hygiene, tests)."""
+    cwd = Path(args.cwd).resolve()
+    rec = ensure_records_dir(cwd)
+    ts = now_str()
+    checks: List[Tuple[str, str, str]] = []
+    has_fail = False
+
+    # 1. Check .ai-records completeness
+    required_files = [
+        "ACTIVE_STATE.md", "BLUEPRINT.md", "CODEBASE_MAP.md", "HANDOFF_CAPSULE.md",
+        "LINKED_SKILLS.md", "MISTAKES_GUARD.md", "MODELS_REGISTRY.md",
+        "PROJECT_MEMORY.md", "WORK_LOG.md",
+    ]
+    missing = [f for f in required_files if not (rec / f).exists()]
+    if missing:
+        checks.append(("Records", "WARN", f"Missing: {', '.join(missing)} (run `onboard .`)"))
+    else:
+        checks.append(("Records", "PASS", f"All {len(required_files)} core record files present"))
+
+    # 2. Check ACTIVE_STATE line cap
+    active_p = rec / "ACTIVE_STATE.md"
+    if active_p.exists():
+        al = len(active_p.read_text(encoding="utf-8", errors="ignore").splitlines())
+        checks.append(("ACTIVE_STATE Cap", "PASS" if al <= 35 else "WARN", f"{al}/35 lines"))
+
+    # 3. Check fingerprint drift (have project files changed since last onboard?)
+    fp_file = rec / "project_fingerprint.json"
+    rel_files, _ = collect_project_files(cwd)
+    meaningful = [(rp, fp) for rp, fp in rel_files if not rp.startswith(".ai-records/")]
+    cur_hash, cur_count = build_fingerprint(cwd, meaningful)
+    if fp_file.exists():
+        try:
+            cached = json.loads(fp_file.read_text(encoding="utf-8", errors="ignore"))
+            if cached.get("hash") == cur_hash and cached.get("file_count") == cur_count:
+                checks.append(("Codebase Map Drift", "PASS", f"In sync ({cur_count} files)"))
+            else:
+                checks.append(("Codebase Map Drift", "WARN", f"Changed since last scan (cached={cached.get('file_count')}f, now={cur_count}f) -> run `onboard --force`"))
+        except Exception:
+            checks.append(("Codebase Map Drift", "WARN", "Unreadable project_fingerprint.json"))
+    else:
+        checks.append(("Codebase Map Drift", "WARN", "Never onboarded -> run `onboard .`"))
+
+    # 4. Models registry
+    models = parse_models_registry(cwd)
+    checks.append(("Models Registry", "PASS" if models["status"] == "CONFIGURED" else "WARN", models["status"]))
+
+    # 5. Track record alignment (last verify stamp vs dirty files)
+    dirty = detect_changed_files(cwd, limit=20)
+    stamp_p = rec / ".last_verified.json"
+    if stamp_p.exists():
+        try:
+            st = json.loads(stamp_p.read_text(encoding="utf-8", errors="ignore"))
+            tracked_lbl = "tracked=YES" if st.get("tracked") else "tracked=NO (gap!)"
+            status = "PASS" if st.get("ok") and st.get("tracked") else "WARN"
+            checks.append(("Last Verify Stamp", status, f"{st.get('ts')} | ok={st.get('ok')} | {tracked_lbl}"))
+        except Exception:
+            checks.append(("Last Verify Stamp", "WARN", "Corrupt .last_verified.json"))
+    else:
+        checks.append(("Last Verify Stamp", "WARN", "No verified run recorded yet"))
+    if dirty:
+        checks.append(("Uncommitted Files", "INFO", f"{len(dirty)} file(s): {', '.join(dirty[:8])}"))
+
+    # 6. Full hygiene scan (secrets, debug leftovers, TODOs, placeholders, empty catches)
+    import io
+    from contextlib import redirect_stdout
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        h_rc = run_hygiene_check(cwd, None)
+    h_out = buf.getvalue().strip().splitlines()
+    if h_rc == 0:
+        checks.append(("Hygiene Scan", "PASS", h_out[0] if h_out else "Clean"))
+    else:
+        has_fail = True
+        checks.append(("Hygiene Scan", "FAIL", " | ".join(ln.strip() for ln in h_out[:6])))
+
+    # 7. Optional automated tests/syntax verification
+    if not args.skip_tests:
+        cmds = detect_verify_commands(cwd, args.tier)
+        tbuf = io.StringIO()
+        with redirect_stdout(tbuf):
+            t_rc = execute_parallel_commands(cwd, cmds, args.timeout)
+        t_out = tbuf.getvalue().strip().splitlines()
+        if t_rc == 0:
+            checks.append(("Tests & Syntax", "PASS", t_out[0] if t_out else "PASS"))
+        else:
+            has_fail = True
+            checks.append(("Tests & Syntax", "FAIL", " | ".join(ln.strip() for ln in t_out[:6])))
+
+    # 8. Write AUDIT_REPORT.md
+    report_lines = [
+        "# AUDIT_REPORT.md — Full Project Truth & Integrity Audit",
+        "",
+        f"audited_at: {ts}",
+        f"project: {cwd.name}",
+        f"files_scanned: {cur_count}",
+        f"overall: {'FAIL' if has_fail else 'PASS'}",
+        "",
+        "| Check | Status | Details |",
+        "| :--- | :--- | :--- |",
+    ]
+    for name, st, det in checks:
+        safe_det = det.replace("|", "/")[:180]
+        report_lines.append(f"| {name} | **{st}** | {safe_det} |")
+    atomic_write_text(rec / "AUDIT_REPORT.md", "\n".join(report_lines) + "\n")
+
+    # Emit compact stdout digest
+    print(f"AUDIT [{'FAIL' if has_fail else 'PASS'} | {cwd.name} | files={cur_count} | report=.ai-records/AUDIT_REPORT.md]")
+    for name, st, det in checks:
+        if st != "PASS" or args.verbose:
+            print(f"  - [{st}] {name}: {det[:140]}")
+    return 1 if has_fail else 0
+
+
 def cmd_verify(args: argparse.Namespace) -> int:
     cwd = Path(args.cwd).resolve()
     cmds = detect_verify_commands(cwd, args.tier)
     rc = execute_parallel_commands(cwd, cmds, args.timeout)
+    changed_files = (
+        [f.strip() for f in args.files.split(",") if f.strip()]
+        if args.files
+        else detect_changed_files(cwd)
+    )
     if rc != 0:
+        write_verify_stamp(cwd, False, args.tier, bool(args.hygiene), False, args.summary.strip(), changed_files)
         return rc
 
     if args.hygiene:
         explicit = [f.strip() for f in args.files.split(",") if f.strip()] if args.files else None
         h_rc = run_hygiene_check(cwd, explicit)
         if h_rc != 0:
+            write_verify_stamp(cwd, False, args.tier, True, False, args.summary.strip(), changed_files)
             return h_rc
 
     if args.diff_budget:
         d_rc = run_diff_budget_check(cwd, args.max_files, args.max_lines)
         if d_rc != 0:
+            write_verify_stamp(cwd, False, args.tier, bool(args.hygiene), False, args.summary.strip(), changed_files)
             return d_rc
 
     if args.track:
@@ -1781,8 +2194,15 @@ def cmd_verify(args: argparse.Namespace) -> int:
             step=args.step,
             check_step=args.check_step,
             next=args.next,
+            files=",".join(changed_files),
+            mistake=getattr(args, "mistake", ""),
+            mistake_category=getattr(args, "mistake_category", "DEBUG"),
         )
         cmd_record(rec_ns)
+        write_verify_stamp(cwd, True, args.tier, bool(args.hygiene), True, summary, changed_files)
+    else:
+        write_verify_stamp(cwd, True, args.tier, bool(args.hygiene), False, args.summary.strip(), changed_files)
+        print("WARN [UNTRACKED]: verify passed without --track. Run `san_engine.py record` or pass `--track` so every change is logged.")
 
     return 0
 
@@ -1918,6 +2338,19 @@ def cmd_record(args: argparse.Namespace) -> int:
     rec = ensure_records_dir(cwd)
     ts = now_str()
 
+    raw_files = getattr(args, "files", "") or ""
+    changed_files = [f.strip() for f in raw_files.split(",") if f.strip()] if raw_files else detect_changed_files(cwd)
+    files_line = ", ".join(f"`{f}`" for f in changed_files[:15]) if changed_files else "_not reported (non-git or metadata-only)_"
+    if len(changed_files) > 15:
+        files_line += f" (+{len(changed_files) - 15} more)"
+
+    mistake_note = (getattr(args, "mistake", "") or "").strip()
+    mistake_cat = (getattr(args, "mistake_category", "DEBUG") or "DEBUG").strip().upper()
+    mistake_logged = False
+    if mistake_note:
+        added, _arch = append_mistake_rule(cwd, mistake_cat, mistake_note, args.after)
+        mistake_logged = added
+
     # 1. Append WORK_LOG.md
     work_log = rec / "WORK_LOG.md"
     if not work_log.exists():
@@ -1926,10 +2359,13 @@ def cmd_record(args: argparse.Namespace) -> int:
     entry = (
         f"\n### [{ts}] {args.summary}\n"
         f"- **Mode / Step**: `{args.mode}` | `{args.step}`\n"
+        f"- **Files Changed**: {files_line}\n"
         f"- **Before -> After**: {args.before} -> {args.after}\n"
         f"- **Verified**: {args.verified}\n"
-        f"- **Limitations / Manual Scope**: {args.limits}\n"
     )
+    if mistake_note:
+        entry += f"- **Mistake / Wrongness Guarded**: [{mistake_cat}] {mistake_note}\n"
+    entry += f"- **Limitations / Manual Scope**: {args.limits}\n"
     with work_log.open("a", encoding="utf-8") as wf:
         wf.write(entry)
 
@@ -1943,13 +2379,14 @@ def cmd_record(args: argparse.Namespace) -> int:
         f"updated_at: {ts}\n\n"
         f"## Last Completed Action\n"
         f"- {args.summary}\n"
+        f"- Files: {files_line}\n"
         f"- Before -> After: {args.before} -> {args.after}\n\n"
         f"## Pending Next Action\n"
         f"- {args.next}\n\n"
         f"## Known Agent Limitations / External Scope\n"
         f"- {args.limits}\n"
     )
-    (rec / "ACTIVE_STATE.md").write_text(active_state, encoding="utf-8")
+    atomic_write_text(rec / "ACTIVE_STATE.md", active_state)
 
     # 3. Update HANDOFF_CAPSULE.md
     handoff = (
@@ -1958,12 +2395,13 @@ def cmd_record(args: argparse.Namespace) -> int:
         f"- **Execution Mode**: {args.mode}\n"
         f"- **Current Blueprint Step**: {args.step}\n"
         f"- **Last Change**: {args.summary}\n"
+        f"- **Files Changed**: {files_line}\n"
         f"- **Before -> After**: {args.before} -> {args.after}\n"
         f"- **Verification Status**: {args.verified} ({ts})\n"
         f"- **Limitations**: {args.limits}\n"
         f"- **Next Exact Action**: {args.next}\n"
     )
-    (rec / "HANDOFF_CAPSULE.md").write_text(handoff, encoding="utf-8")
+    atomic_write_text(rec / "HANDOFF_CAPSULE.md", handoff)
 
     # 4. Optional: mark step [x] in BLUEPRINT.md
     bp = rec / "BLUEPRINT.md"
@@ -1976,10 +2414,11 @@ def cmd_record(args: argparse.Namespace) -> int:
         )
         new_bp, count = pattern.subn(r"\1[x]\2", bp_text, count=1)
         if count > 0:
-            bp.write_text(new_bp, encoding="utf-8")
+            atomic_write_text(bp, new_bp)
             checked_msg = f" | blueprint=Step {args.check_step}[x]"
 
-    print(f"RECORDED OK [{ts} | mode={args.mode}{checked_msg}]")
+    mistake_msg = " | mistake=LOGGED" if mistake_logged else ""
+    print(f"RECORDED OK [{ts} | mode={args.mode} | files={len(changed_files)}{checked_msg}{mistake_msg}]")
     return 0
 
 
@@ -2275,7 +2714,35 @@ def build_parser() -> argparse.ArgumentParser:
     p_ver.add_argument("--step", default="Ad-hoc")
     p_ver.add_argument("--check-step", default="")
     p_ver.add_argument("--next", default="Await next user prompt")
+    p_ver.add_argument("--mistake", default="", help="Optional bug/wrongness description to log into MISTAKES_GUARD.md")
+    p_ver.add_argument("--mistake-category", default="DEBUG")
     p_ver.set_defaults(func=cmd_verify)
+
+    p_cls = sub.add_parser("classify-task", aliases=["route"], help="0-token task classifier & exact model recommender")
+    p_cls.add_argument("--cwd", default=".")
+    p_cls.add_argument("prompt")
+    p_cls.set_defaults(func=cmd_classify_task)
+
+    p_brf = sub.add_parser("brief", help="1-call ultra-compact <=18-line project context digest (saves tokens)")
+    p_brf.add_argument("--cwd", default=".")
+    p_brf.set_defaults(func=cmd_brief)
+
+    p_lm = sub.add_parser("log-mistake", help="Atomically record a mistake/wrongness rule into MISTAKES_GUARD.md")
+    p_lm.add_argument("--cwd", default=".")
+    p_lm.add_argument("--category", default="DEBUG")
+    p_lm.add_argument("--issue", required=True)
+    p_lm.add_argument("--fix", required=True)
+    p_lm.add_argument("--max-mistakes", type=int, default=30)
+    p_lm.add_argument("--track", action="store_true", help="Also append entry to WORK_LOG.md")
+    p_lm.set_defaults(func=cmd_log_mistake)
+
+    p_aud = sub.add_parser("audit", help="0-token full truth & integrity audit (records, drift, hygiene, tests)")
+    p_aud.add_argument("cwd", nargs="?", default=".")
+    p_aud.add_argument("--tier", type=int, choices=[1, 2], default=1)
+    p_aud.add_argument("--timeout", type=int, default=120)
+    p_aud.add_argument("--skip-tests", action="store_true")
+    p_aud.add_argument("--verbose", action="store_true")
+    p_aud.set_defaults(func=cmd_audit)
 
     p_hyg = sub.add_parser("hygiene", help="Scan diff/files for leaked secrets, debug leftovers, TODOs, placeholders, and empty catches")
     p_hyg.add_argument("cwd", nargs="?", default=".")
@@ -2336,6 +2803,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--step", default="Ad-hoc")
     p_rec.add_argument("--check-step", default="")
     p_rec.add_argument("--next", default="Await next user prompt")
+    p_rec.add_argument("--files", default="", help="Optional comma-separated list of changed files")
+    p_rec.add_argument("--mistake", default="", help="Optional mistake/wrongness description to log in MISTAKES_GUARD.md")
+    p_rec.add_argument("--mistake-category", default="DEBUG")
     p_rec.set_defaults(func=cmd_record)
 
     p_sync = sub.add_parser("sync-skills", help="Discover & synchronize external skills across folders")

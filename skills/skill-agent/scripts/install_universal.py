@@ -27,6 +27,7 @@ BUNDLE_ITEMS = [
     "SKILL.md",
     "AGENTS.md",
     "PORTABLE_CAPSULE.md",
+    "PROMPT_TEMPLATE.md",
     "modules",
     "templates",
     "scripts",
@@ -113,19 +114,13 @@ def remove_managed_block(target_file: Path) -> bool:
 
 
 def build_compact_pointer_block(skill_path_hint: str, engine_path_hint: str) -> str:
-    return f"""## Skill Agent — ALWAYS-ON Universal Operating Kernel
-
-Apply automatically on **every turn** (do NOT wait for `/skill-agent` or magic phrases). Full kernel: `{skill_path_hint}`.
-
-0. **Smart Project Onboarding**: Run `python "{engine_path_hint}" onboard .` ONLY when `.ai-records/ACTIVE_STATE.md` is missing or user asks to scan (`--force` to rescan). **If the user already gave a task, do NOT stop after onboarding—immediately continue executing the task.**
-1. **Model Onboarding & Proactive Tier Check**: Check `.ai-records/MODELS_REGISTRY.md` (or `~/.skill-agent/MODELS_REGISTRY.md`). If `UNCONFIGURED`, ask ONCE for a **screenshot** (or list) of available models + thinking levels and save via `save-models`. On **every non-trivial task**, state 1 short line recommending `Model | Thinking` before editing (warn once if currently on an under-tiered model).
-2. **100% Prompt Compliance (`R1..Rn`) & Prompt Rescue**: Fulfill every constraint with zero silent skips or `TODO`/stubs. Rescue vague prompts with a 2-line Prompt Upgrade + Best Solution (+ Default Stack & Choice Matrix for new projects). Maintain `.ai-records/BLUEPRINT.md` with `[x]` / `[ ] Step 1..N` tier tags + **Proactive AI Ideas**.
-3. **Dual Execution Modes**: `"gas jalankan step by step"` (1 step + verify + pause + next model switch) vs `"jalankan sekaligus tanpa membuat kesalahan"` (1 top model once, run all steps continuously).
-4. **Mandatory Domain Modules**: Before editing code, **MUST read** the matching `modules/0x-*.md` (UI=`01`, Backend=`02`, Mobile/CLI=`03`, DevOps/Sec=`04`, AI/Data=`05`, Debug/Test=`06`, Docs/Arch=`07`, Multi-Skill=`08`, Light/Bug=`00`, Custom=`99`).
-5. **Safe Multi-Skill Sync & Conflict Mediation**: Harmonize with `.ai-records/LINKED_SKILLS.md` (safety wins -> specificity wins -> concise merge -> 2-line deadlock tie-breaker via `resolve-conflict`).
-6. **NO RAW VERIFY BYPASS**: After code edits, **MUST** run `python "{engine_path_hint}" verify . --hygiene --track --summary "..." --before "..." --after "..."` instead of bare `pytest`/`unittest`/`tsc`/`npm test` alone. Raw logs stay on disk (`0` LLM tokens).
-7. **4-Block Report + Visible `Rule Receipt`**: End every completed coding/project task with *(1) Ringkasan & Konsep, (2) Before -> After (+ verified), (3) Sudah Dilakukan vs Batasan Agent, (4) Langkah Lanjutan*, **PLUS** this mandatory 1-line proof:
-   `Rule Receipt: Mode=<STEP|ONE_SHOT|DIRECT> | Modules=<loaded or N/A> | ModelCheck=<tier/status> | Verify=<san_engine PASS/FAIL/N/A> | Hygiene=<PASS/FAIL/N/A> | Records=<updated/N/A>`"""
+    return f"""## Skill Agent — ALWAYS-ON Kernel (Token-Frugal)
+Full kernel: `{skill_path_hint}` | Engine: `python "{engine_path_hint}"`
+1. **Onboard/Brief**: If `.ai-records/ACTIVE_STATE.md` missing -> `onboard .` (continue task immediately). To save tokens, run `brief` (<=18L) instead of reading 5 record files.
+2. **Model Check (Mandatory)**: Check `MODELS_REGISTRY.md` (if `UNCONFIGURED`, ask ONCE for model screenshot/list -> `save-models`). Before editing on **any non-trivial task (incl. debug)**, show 1 line: `Model: <Name> | Thinking: <Level> | Tier: <L|B|H>`.
+3. **Modules & Modes**: Read matching `modules/0x-*.md` before code edits (`00..08`, `99`). `"gas jalankan step by step"` (pause + switch) vs `"jalankan sekaligus tanpa membuat kesalahan"` (continuous). Harmonize via `LINKED_SKILLS.md`.
+4. **Verify + FULL Track + Mistakes**: After **every code change (small or big)**, MUST run `verify . --hygiene --track --summary "..." --before "..." --after "..."` (add `--mistake "..."` on bugs; raw test bypass blocked). Use `audit . --verbose` when asked to check all files/truth.
+5. **Report**: End completed tasks with 4-Block Report *(Ringkasan | Before->After | Done vs Limits | Next)* + `Rule Receipt: Mode=<STEP|ONE_SHOT|DIRECT> | Modules=<loaded or N/A> | ModelCheck=<tier/status> | Verify=<san_engine PASS/FAIL/N/A> | Hygiene=<PASS/FAIL/N/A> | Records=<updated/N/A>`"""
 
 
 def global_targets(home: Path) -> List[Tuple[str, Path]]:

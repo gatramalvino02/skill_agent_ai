@@ -31,7 +31,54 @@ Copy isi blok di dalam `PORTABLE_CAPSULE.md` ke **Custom Instructions / Project 
 
 ---
 
-## 2. Pemakaian Sehari-Hari
+## 2. Alur Kerja (Flow) Skill Agent — Versi Vibe Coder
+
+```text
+1. Kamu kirim prompt
+   ├─ Project baru / belum discan? ──▶ san_engine.py onboard . (0 token AI, bikin peta & roadmap)
+   ├─ Sudah pernah discan?         ──▶ san_engine.py brief (1 call <=18 baris, super hemat token!)
+   └─ Mau cek semua file/kebenaran?──▶ san_engine.py audit . --verbose (0 token AI -> AUDIT_REPORT.md)
+
+2. Hook otomatis cek jenis tugas (DEBUG / BUILD / AUDIT / HEAVY / QA)
+   ├─ Q&A biasa   ──▶ 0 token tambahan (langsung jawab, tidak boros)
+   └─ Tugas kerja ──▶ AI WAJIB tulis rekomendasi `Model: <Nama> | Thinking: <Level>` SEBELUM edit!
+
+3. AI baca hanya modul yang cocok (modules/0x-*.md) & file target yang diperlukan (bukan seluruh repo)
+
+4. Setelah setiap perubahan (KECIL maupun BESAR):
+   └─ Hook MEMAKSA: san_engine.py verify . --hygiene --track --summary "..." --before "..." --after "..."
+      • Raw test log disimpan di disk (0 token AI)
+      • Kalau perbaiki bug/kesalahan, tambah `--mistake "..."` (masuk MISTAKES_GUARD.md)
+      • Update otomatis WORK_LOG.md, ACTIVE_STATE.md, HANDOFF_CAPSULE.md + daftar file berubah
+
+5. Laporan akhir 4-Blok + Rule Receipt (supaya kamu tidak pernah buta soal apa yang diubah AI)
+```
+
+### Arti File di dalam `.ai-records/`
+| File | Fungsi Singkat |
+| :--- | :--- |
+| `ACTIVE_STATE.md` | Status terakhir sesi saat ini (dibatasi <=35 baris biar hemat token) |
+| `BLUEPRINT.md` | Roadmap step-by-step `[x]` / `[ ]` + tag model `[LIGHT/BALANCED/HEAVY]` |
+| `CODEBASE_MAP.md` | Daftar file, role, simbol, route (peta lompat cepat) |
+| `PROJECT_MEMORY.md` | Ringkasan arsitektur, stack, DB table, git history |
+| `WORK_LOG.md` | **Track record penuh** setiap perubahan kecil & besar (+ file berubah + Before->After) |
+| `MISTAKES_GUARD.md` | Daftar kesalahan/bug yang pernah terjadi biar AI tidak mengulangi |
+| `MODELS_REGISTRY.md` | Daftar model AI kamu hasil screenshot onboarding |
+| `HANDOFF_CAPSULE.md` | Ringkasan 10 baris kalau pindah agent / pindah chat |
+| `LINKED_SKILLS.md` | Daftar skill lain + aturan jalan tengah kalau bentrok |
+| `AUDIT_REPORT.md` | Hasil `san_engine.py audit .` (cek kebenaran, drift, hygiene, test) |
+
+### Kenapa Sekarang Jauh Lebih Hemat Token?
+- **`brief`** menggantikan baca 5 file `.ai-records/*.md` sekaligus setiap turn (cukup <=18 baris).
+- **Hook `PreInvocation` diam (0 token)** untuk chat santai / Q&A pendek.
+- **Pointer global diperkecil ~50%** sehingga tidak memakan konteks berulang di model besar (Gemini Carbon/Neon, Claude Opus).
+- **`onboard` & `audit`** jalan pakai Python murni (**0 token LLM**).
+
+---
+
+## 3. Pemakaian Sehari-Hari
+
+> **Bingung cara nge-prompt biar terarah & hemat token?** Buka dan copy-paste dari [`PROMPT_TEMPLATE.md`](PROMPT_TEMPLATE.md) (ada template harian, debug, fitur baru, `onboard`, dan `audit`).
 
 **Setelah install, buka chat baru (atau restart aplikasi AI sekali).**
 

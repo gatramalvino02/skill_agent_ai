@@ -555,7 +555,7 @@ class TestSkillAgentNow(unittest.TestCase):
             self.assertIn("Gemini Neon", msg)
             self.assertIn("Rule Receipt:", msg)
 
-            # 2. PreInvocation resets state & reminds once per turn (invocationNum == 0 only)
+            # 2. PreInvocation resets state, recommends exact model on non-trivial tasks, skips on invocationNum != 0 or pure Q&A
             r_pi0 = call_hook({
                 "conversationId": "c1",
                 "artifactDirectoryPath": str(fake_art),
@@ -563,7 +563,25 @@ class TestSkillAgentNow(unittest.TestCase):
                 "invocationNum": 0,
                 "lastUserInput": "Refactor the auth middleware and add tests",
             })
-            self.assertIn("injectSteps", json.loads(r_pi0.stdout))
+            pi0_msg = json.loads(r_pi0.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"]
+            self.assertIn("Model:", pi0_msg)
+            self.assertIn("Gemini Helium", pi0_msg)
+            r_pi_debug = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PreInvocation",
+                "invocationNum": 0,
+                "lastUserInput": "Debug error pada login",
+            })
+            self.assertIn("DEBUG", json.loads(r_pi_debug.stdout)["injectSteps"][0]["systemMessage"]["systemMessage"])
+            r_pi_qa = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PreInvocation",
+                "invocationNum": 0,
+                "lastUserInput": "apa itu docker",
+            })
+            self.assertEqual(json.loads(r_pi_qa.stdout), {})
             r_pi1 = call_hook({
                 "conversationId": "c1",
                 "artifactDirectoryPath": str(fake_art),
@@ -619,12 +637,29 @@ class TestSkillAgentNow(unittest.TestCase):
             })
             self.assertEqual(json.loads(r_stop_loop.stdout)["decision"], "stop")
 
-            # Running san_engine.py verify clears Stop gate!
+            # Running san_engine.py verify WITHOUT --track must STILL block Stop!
             call_hook({
                 "conversationId": "c1",
                 "artifactDirectoryPath": str(fake_art),
                 "hookEventName": "PostToolUse",
                 "toolCall": {"name": "run_command", "args": {"CommandLine": 'python san_engine.py verify . --hygiene'}},
+            })
+            r_stop_untracked = call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "Stop",
+                "terminationReason": "NO_TOOL_CALL",
+                "continuationActive": False,
+            })
+            self.assertEqual(json.loads(r_stop_untracked.stdout)["decision"], "continue")
+            self.assertIn("--track", json.loads(r_stop_untracked.stdout)["reason"])
+
+            # Running san_engine.py verify WITH --track clears Stop gate!
+            call_hook({
+                "conversationId": "c1",
+                "artifactDirectoryPath": str(fake_art),
+                "hookEventName": "PostToolUse",
+                "toolCall": {"name": "run_command", "args": {"CommandLine": 'python san_engine.py verify . --hygiene --track --summary "Fixed auth"'}},
             })
             r_stop_ok = call_hook({
                 "conversationId": "c1",
@@ -670,6 +705,81 @@ class TestSkillAgentNow(unittest.TestCase):
                 extra_args=["--agent", "copilot"],
             )
             self.assertEqual(json.loads(r_cop.stdout)["permissionDecision"], "deny")
+
+
+    def test_16_classify_brief_log_mistake_and_audit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj = tmp_path / "upgrade_proj"
+            fake_hub = tmp_path / "hub"
+            proj.mkdir()
+            fake_hub.mkdir()
+            env = {"SAN_GLOBAL_HOME": str(fake_hub)}
+
+            (fake_hub / "MODELS_REGISTRY.md").write_text(
+                "status: CONFIGURED\n"
+                "| **LIGHT** (Fast) | Gemini Hydrogen | Low | stubs |\n"
+                "| **BALANCED** (Daily) | Gemini Helium | Medium | builds |\n"
+                "| **HEAVY** (Arch) | Gemini Neon | High | arch |\n",
+                encoding="utf-8",
+            )
+            (proj / "calc.py").write_text("def add(a, b):\n    return a + b\n", encoding="utf-8")
+            (proj / "test_calc.py").write_text(
+                "import unittest\nfrom calc import add\nclass T(unittest.TestCase):\n    def test_a(self):\n        self.assertEqual(add(2, 3), 5)\n",
+                encoding="utf-8",
+            )
+
+            # 1. onboard + brief (<=18 lines)
+            self.assertEqual(run_py(ENGINE, ["onboard", "--cwd", str(proj)], env=env).returncode, 0)
+            r_brief = run_py(ENGINE, ["brief", "--cwd", str(proj)], env=env)
+            self.assertEqual(r_brief.returncode, 0, r_brief.stderr)
+            self.assertLessEqual(len(r_brief.stdout.strip().splitlines()), 18)
+            self.assertIn("Gemini Helium", r_brief.stdout)
+
+            # 2. classify-task routes debug, audit, and Q&A accurately
+            r_dbg = run_py(ENGINE, ["classify-task", "--cwd", str(proj), "tolong debug error ini"], env=env)
+            self.assertIn("kind=DEBUG", r_dbg.stdout)
+            self.assertIn("model=Gemini Helium", r_dbg.stdout)
+            r_aud_cls = run_py(ENGINE, ["classify-task", "--cwd", str(proj), "periksa semua file dan cek kebenaran"], env=env)
+            self.assertIn("kind=AUDIT", r_aud_cls.stdout)
+            self.assertIn("model=Gemini Neon", r_aud_cls.stdout)
+            r_qa = run_py(ENGINE, ["classify-task", "--cwd", str(proj), "apa itu API"], env=env)
+            self.assertIn("notice=NO", r_qa.stdout)
+
+            # 3. log-mistake appends & deduplicates
+            r_m1 = run_py(
+                ENGINE,
+                ["log-mistake", "--cwd", str(proj), "--category", "DEBUG", "--issue", "Forgot --track on verify", "--fix", "Always pass --track", "--track"],
+                env=env,
+            )
+            self.assertIn("MISTAKE LOGGED", r_m1.stdout)
+            r_m2 = run_py(
+                ENGINE,
+                ["log-mistake", "--cwd", str(proj), "--category", "DEBUG", "--issue", "Forgot --track on verify", "--fix", "Always pass --track"],
+                env=env,
+            )
+            self.assertIn("MISTAKE SKIP", r_m2.stdout)
+
+            # 4. verify without --track emits UNTRACKED warning; with --track --mistake writes stamp & WORK_LOG
+            r_ut = run_py(ENGINE, ["verify", str(proj), "--hygiene"], env=env)
+            self.assertEqual(r_ut.returncode, 0, r_ut.stdout + r_ut.stderr)
+            self.assertIn("WARN [UNTRACKED]", r_ut.stdout)
+            self.assertTrue((proj / ".ai-records" / ".last_verified.json").exists())
+
+            r_tr = run_py(
+                ENGINE,
+                ["verify", str(proj), "--hygiene", "--track", "--summary", "Verified calc", "--before", "init", "--after", "ok", "--mistake", "Edge case check"],
+                env=env,
+            )
+            self.assertEqual(r_tr.returncode, 0, r_tr.stdout + r_tr.stderr)
+            self.assertIn("mistake=LOGGED", r_tr.stdout)
+            self.assertIn("Files Changed", (proj / ".ai-records" / "WORK_LOG.md").read_text(encoding="utf-8"))
+
+            # 5. audit writes AUDIT_REPORT.md and passes on clean project
+            r_aud = run_py(ENGINE, ["audit", str(proj)], env=env)
+            self.assertEqual(r_aud.returncode, 0, r_aud.stdout + r_aud.stderr)
+            self.assertIn("AUDIT [PASS", r_aud.stdout)
+            self.assertTrue((proj / ".ai-records" / "AUDIT_REPORT.md").exists())
 
 
 if __name__ == "__main__":

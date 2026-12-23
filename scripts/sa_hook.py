@@ -67,26 +67,101 @@ def resolve_hub() -> Path:
     return Path.home() / ".skill-agent"
 
 
-def read_models_summary(hub: Path, cwd: str) -> str:
+def load_models_map(hub: Path, cwd: str) -> Dict[str, Any]:
     candidates = []
     if cwd:
         candidates.append(Path(cwd) / ".ai-records" / "MODELS_REGISTRY.md")
     candidates.append(hub / "MODELS_REGISTRY.md")
-
+    data: Dict[str, Any] = {
+        "configured": False,
+        "LIGHT": ("LIGHT model", "Low"),
+        "BALANCED": ("BALANCED model", "Medium"),
+        "HEAVY": ("HEAVY model", "High"),
+    }
     for path in candidates:
-        if path.exists():
-            text = path.read_text(encoding="utf-8", errors="ignore")
-            if re.search(r"^status:\s*CONFIGURED\b", text, re.MULTILINE):
-                tiers = []
-                for tier in ("LIGHT", "BALANCED", "HEAVY"):
-                    m = re.search(
-                        rf"\|\s*\*\*{tier}\*\*[^|]*\|\s*([^|]+)\|\s*([^|]+)\|",
-                        text,
-                    )
-                    if m:
-                        tiers.append(f"{tier}={m.group(1).strip()} ({m.group(2).strip()})")
-                return "CONFIGURED" + (f" [{', '.join(tiers)}]" if tiers else "")
+        if not path.exists():
+            continue
+        text = path.read_text(encoding="utf-8", errors="ignore")
+        if re.search(r"^status:\s*CONFIGURED\b", text, re.MULTILINE):
+            data["configured"] = True
+            for tier in ("LIGHT", "BALANCED", "HEAVY"):
+                m = re.search(
+                    rf"\|\s*\*\*{tier}\*\*[^|]*\|\s*([^|]+)\|\s*([^|]+)\|",
+                    text,
+                )
+                if m:
+                    data[tier] = (m.group(1).strip(), m.group(2).strip())
+            return data
+    return data
+
+
+def read_models_summary(hub: Path, cwd: str) -> str:
+    data = load_models_map(hub, cwd)
+    if data["configured"]:
+        tiers = [f"{t}={data[t][0]} ({data[t][1]})" for t in ("LIGHT", "BALANCED", "HEAVY")]
+        return f"CONFIGURED [{', '.join(tiers)}]"
     return "UNCONFIGURED (ask user once for model list/screenshot)"
+
+
+def classify_user_prompt(prompt: str) -> Tuple[str, str, str, bool]:
+    """Return (kind, tier, module, needs_notice) with 0 LLM tokens."""
+    low = prompt.strip().lower()
+    if len(low) < 8:
+        return "QA", "LIGHT", "NONE", False
+
+    if any(k in low for k in (
+        "jalankan sekaligus", "one-shot", "one shot", "arsitektur", "architecture",
+        "security audit", "audit keamanan", "migrasi besar", "rewrite", "seluruh project",
+        "semua file", "periksa semua", "cek kebenaran", "full audit", "deep debug",
+        "upgrade skill", "redesign",
+    )):
+        is_audit = any(k in low for k in ("periksa semua", "semua file", "cek kebenaran", "audit"))
+        return (
+            "AUDIT" if is_audit else "HEAVY_BUILD",
+            "HEAVY",
+            "07-research-docs-product" if is_audit else "06-debug-refactor-test",
+            True,
+        )
+
+    if any(k in low for k in (
+        "debug", "bug", "error", "err", "crash", "fail", "gagal", "rusak", "benerin",
+        "perbaiki", "fix", "traceback", "exception", "tidak jalan", "gak jalan", "nggak jalan",
+        "wrong", "salah", "stuck", "hang", "timeout",
+    )):
+        is_complex = any(k in low for k in ("complex", "rumit", "parah", "berulang", "intermittent", "race", "deadlock", "memory leak", "multi"))
+        return "DEBUG", "HEAVY" if is_complex else "BALANCED", "06-debug-refactor-test", True
+
+    if any(k in low for k in ("onboard", "scan project", "telusuri project", "baca semua", "peta project")):
+        return "ONBOARD", "LIGHT", "07-research-docs-product", True
+
+    if any(k in low for k in (
+        "buat ", "bikin ", "tambah ", "implement", "refactor", "build", "create ",
+        "update ", "ubah ", "ganti ", "edit ", "pasang ", "install", "integrasi",
+        "deploy", "api ", "endpoint", "database", "schema", "komponen", "halaman",
+        "ui ", "frontend", "backend", "test ", "unit test",
+    )):
+        mod = (
+            "02-backend-api-data" if any(k in low for k in ("api", "db", "database", "sql", "schema", "backend", "endpoint"))
+            else "01-web-frontend-ui" if any(k in low for k in ("ui", "css", "html", "halaman", "komponen", "frontend", "react", "next", "tailwind"))
+            else "04-devops-cloud-security" if any(k in low for k in ("docker", "ci", "deploy", "security", "auth", "env"))
+            else "00-cognitive-upgrade"
+        )
+        return "BUILD", "BALANCED", mod, True
+
+    return "QA", "LIGHT", "NONE", False
+
+
+def load_verify_stamp(cwd: str) -> Dict[str, Any]:
+    if not cwd:
+        return {}
+    sp = Path(cwd) / ".ai-records" / ".last_verified.json"
+    if not sp.exists():
+        return {}
+    try:
+        data = json.loads(sp.read_text(encoding="utf-8", errors="ignore"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
 
 
 def state_file_path(hub: Path, payload: Dict[str, Any]) -> Path:
@@ -97,15 +172,18 @@ def state_file_path(hub: Path, payload: Dict[str, Any]) -> Path:
 
 
 def load_state(path: Path, conv_id: str) -> Dict[str, Any]:
+    default = {"editedCode": False, "verified": False, "tracked": False, "turnStart": 0.0}
     if not path.exists():
-        return {"editedCode": False, "verified": False}
+        return default
     try:
         all_state = json.loads(path.read_text(encoding="utf-8", errors="ignore"))
         if isinstance(all_state, dict) and isinstance(all_state.get(conv_id), dict):
-            return dict(all_state[conv_id])
+            merged = dict(default)
+            merged.update(all_state[conv_id])
+            return merged
     except (OSError, json.JSONDecodeError):
-        return {"editedCode": False, "verified": False}
-    return {"editedCode": False, "verified": False}
+        return default
+    return default
 
 
 def save_state(path: Path, conv_id: str, entry: Dict[str, Any]) -> None:
@@ -204,26 +282,37 @@ def handle_antigravity(payload: Dict[str, Any], hub: Path) -> Dict[str, Any]:
     if event == "SessionStart":
         models_status = read_models_summary(hub, cwd)
         msg = (
-            f"[Skill Agent ALWAYS-ON] Follow `{skill_path}` automatically on every task (do NOT wait for /skill-agent). "
-            f"Models: {models_status}. "
-            f"Hard hooks are ACTIVE: raw pytest/unittest/npm test/tsc bypasses are blocked, destructive commands require confirmation, "
-            f"and editing code requires `python \"{engine_path}\" verify . --hygiene --track --summary \"...\"` before finishing. "
-            f"End every completed task with the 4-Block Report + `Rule Receipt: Mode=... | Modules=... | ModelCheck=... | Verify=... | Hygiene=... | Records=...`."
+            f"[Skill Agent ALWAYS-ON] Kernel: `{skill_path}` | Models: {models_status}. "
+            f"Save tokens: use `san_engine.py brief` instead of reading 5 record files. "
+            f"After code edits: MUST run `san_engine.py verify . --hygiene --track --summary \"...\" --before \"...\" --after \"...\"` (raw test bypass blocked). "
+            f"Close completed tasks with 4-Block Report + `Rule Receipt:`."
         )
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
     if event == "PreInvocation":
+        import time
         inv_num = int(payload.get("invocationNum") or 0)
         if inv_num != 0:
             return {}
-        save_state(sfile, conv_id, {"editedCode": False, "verified": False})
+        save_state(sfile, conv_id, {"editedCode": False, "verified": False, "tracked": False, "turnStart": time.time()})
         user_input = str(payload.get("lastUserInput") or "").strip()
-        if len(user_input) < 15:
+        kind, tier, module, needs_notice = classify_user_prompt(user_input)
+        if not needs_notice:
             return {}
-        msg = (
-            "[Skill Agent Guard] Before editing code: read matching `modules/0x-*.md` and show 1-line `Model | Thinking` check on non-trivial tasks. "
-            "After editing code: verify via `san_engine.py verify` (raw bypass blocked by hook). Finish with 4-Block Report + `Rule Receipt:`."
-        )
+        models = load_models_map(hub, cwd)
+        rec_model, rec_think = models.get(tier, (f"{tier} model", "Auto"))
+        if not models["configured"]:
+            model_line = "Models=UNCONFIGURED -> ask user once for screenshot/list of models & save via `save-models`."
+        else:
+            model_line = f"MUST state 1-line recommendation BEFORE editing: `Model: {rec_model} | Thinking: {rec_think}` (tier={tier}, task={kind}). Warn if current model is under-tiered."
+        extra = ""
+        if kind == "AUDIT":
+            extra = f" Run `python \"{engine_path}\" audit .` first (0 LLM tokens)."
+        elif kind == "ONBOARD":
+            extra = f" Run `python \"{engine_path}\" onboard .` first (0 LLM tokens)."
+        elif module != "NONE":
+            extra = f" Read `modules/{module}.md` before editing."
+        msg = f"[Skill Agent Guard | {kind}] {model_line}{extra} Verify+log every change (small or big) via `san_engine.py verify . --hygiene --track`."
         return {"injectSteps": [{"systemMessage": {"systemMessage": msg}}]}
 
     if event == "PreToolUse":
@@ -246,11 +335,19 @@ def handle_antigravity(payload: Dict[str, Any], hub: Path) -> Dict[str, Any]:
             if is_code_path(target_path) and not err:
                 st["editedCode"] = True
                 st["verified"] = False
+                st["tracked"] = False
                 save_state(sfile, conv_id, st)
         elif tool_name == "run_command":
             cmd = str(args.get("CommandLine") or "")
             if "san_engine.py" in cmd and "verify" in cmd:
-                st["verified"] = not bool(err)
+                if not err:
+                    st["verified"] = True
+                    st["tracked"] = "--track" in cmd
+                else:
+                    st["verified"] = False
+                save_state(sfile, conv_id, st)
+            elif "san_engine.py" in cmd and "record" in cmd and not err:
+                st["tracked"] = True
                 save_state(sfile, conv_id, st)
         return {}
 
@@ -260,17 +357,29 @@ def handle_antigravity(payload: Dict[str, Any], hub: Path) -> Dict[str, Any]:
         if cont_active or term != "NO_TOOL_CALL":
             return {"decision": "stop"}
         st = load_state(sfile, conv_id)
-        if st.get("editedCode") and not st.get("verified"):
-            target = cwd or "."
-            return {
-                "decision": "continue",
-                "reason": (
-                    "[Skill Agent Stop Guard] You edited code this turn without passing `san_engine.py verify`. "
-                    f'Run `python "{engine_path}" verify "{target}" --hygiene --track --summary "..." --before "..." --after "..."` now, '
-                    "then finish with the 4-Block Report and `Rule Receipt:` line."
-                ),
-            }
-        save_state(sfile, conv_id, {"editedCode": False, "verified": False})
+        if st.get("editedCode"):
+            stamp = load_verify_stamp(cwd)
+            turn_start = float(st.get("turnStart") or 0.0)
+            stamp_ok = (
+                bool(stamp.get("ok"))
+                and bool(stamp.get("tracked"))
+                and float(stamp.get("epoch") or 0.0) >= turn_start
+                and turn_start > 0
+            )
+            verified = bool(st.get("verified")) or stamp_ok
+            tracked = bool(st.get("tracked")) or stamp_ok
+            if not verified or not tracked:
+                target = cwd or "."
+                missing_what = "verify + --track" if not verified else "--track (WORK_LOG.md / ACTIVE_STATE.md update)"
+                return {
+                    "decision": "continue",
+                    "reason": (
+                        f"[Skill Agent Stop Guard] Code was edited without completing `{missing_what}`. "
+                        f'Run `python "{engine_path}" verify "{target}" --hygiene --track --summary "..." --before "..." --after "..."` now, '
+                        "then finish with the 4-Block Report and `Rule Receipt:` line."
+                    ),
+                }
+        save_state(sfile, conv_id, {"editedCode": False, "verified": False, "tracked": False, "turnStart": 0.0})
         return {"decision": "stop"}
 
     return {}
@@ -301,12 +410,18 @@ def handle_exit2_agent(payload: Dict[str, Any], hub: Path, default_conv: str) ->
                 st = load_state(sfile, conv_id)
                 st["editedCode"] = True
                 st["verified"] = False
+                st["tracked"] = False
                 save_state(sfile, conv_id, st)
         elif tool_name in ("Bash", "shell"):
             cmd = extract_shell_command(payload)
             if "san_engine.py" in cmd and "verify" in cmd:
                 st = load_state(sfile, conv_id)
                 st["verified"] = True
+                st["tracked"] = "--track" in cmd
+                save_state(sfile, conv_id, st)
+            elif "san_engine.py" in cmd and "record" in cmd:
+                st = load_state(sfile, conv_id)
+                st["tracked"] = True
                 save_state(sfile, conv_id, st)
         return 0
 
@@ -314,14 +429,14 @@ def handle_exit2_agent(payload: Dict[str, Any], hub: Path, default_conv: str) ->
         if payload.get("stop_hook_active"):
             return 0
         st = load_state(sfile, conv_id)
-        if st.get("editedCode") and not st.get("verified"):
+        if st.get("editedCode") and (not st.get("verified") or not st.get("tracked")):
             target = cwd or "."
             sys.stderr.write(
                 f'[Skill Agent Guard] Code was edited without running `python "{engine_path}" verify "{target}" --hygiene --track`. '
                 "Run it now and finish with the 4-Block Report + Rule Receipt.\n"
             )
             return 2
-        save_state(sfile, conv_id, {"editedCode": False, "verified": False})
+        save_state(sfile, conv_id, {"editedCode": False, "verified": False, "tracked": False, "turnStart": 0.0})
         return 0
 
     return 0
