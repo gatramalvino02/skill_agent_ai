@@ -6,4 +6,7 @@ if [[ -z "$PY" ]]; then
   echo "ERROR: Python 3.8+ not found." >&2
   exit 1
 fi
-exec "$PY" "$REPO_DIR/scripts/install_universal.py" --global --doctor "$@"
+"$PY" "$REPO_DIR/scripts/install_universal.py" --global --doctor "$@"
+if [[ -f "$HOME/.skill-agent/scripts/unified_engine.py" ]]; then
+  "$PY" "$HOME/.skill-agent/scripts/unified_engine.py" check-repo --cwd "$HOME/.skill-agent"
+fi

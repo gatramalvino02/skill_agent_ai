@@ -28,10 +28,38 @@ BUNDLE_ITEMS = [
     "AGENTS.md",
     "PORTABLE_CAPSULE.md",
     "PROMPT_TEMPLATE.md",
+    "CORE",
+    "ENGINE",
+    "PLUGINS",
+    "MEMORY",
+    "ADAPTERS",
+    "docs",
     "modules",
     "templates",
     "scripts",
 ]
+
+DEFAULT_MODELS_SEED = """# MODELS_REGISTRY.md — Persistent User Model Inventory & Routing Table
+
+status: CONFIGURED
+host_agent: Antigravity
+updated_at: 2026-12-26
+
+## Available Models by Tier
+
+| Tier | Model Name (Exact UI Label) | Thinking / Reasoning Effort | Best Assigned Tasks |
+| :--- | :--- | :--- | :--- |
+| **LIGHT** (Fast / Token-Saver) | Gemini Hydrogen | Medium | Boilerplate, docs, rename, formatting, simple CRUD, test stubs |
+| **BALANCED** (Daily Workhorse) | Gemini Helium | High | Feature build, UI components, API routes, standard bugfixes |
+| **HEAVY** (Architect / One-Shot) | Gemini Neon | Medium | System architecture, Blueprinting, complex debug, security audit, One-Shot execution |
+| **SPECIALIST** (Optional) | Auto / Same as HEAVY | Auto | Multimodal/Vision, ultra-long context, specialized tasks |
+
+## Quick Routing Defaults
+- **Step-by-Step Default (`[LIGHT]`)**: `Gemini Hydrogen` (Thinking: `Medium`)
+- **Step-by-Step Default (`[BALANCED]`)**: `Gemini Helium` (Thinking: `High`)
+- **Step-by-Step Default (`[HEAVY]`)**: `Gemini Neon` (Thinking: `Medium`)
+- **One-Shot Champion (`"jalankan sekaligus tanpa membuat kesalahan"`)**: `Gemini Neon` (Thinking: `Medium`)
+"""
 
 
 def repo_root() -> Path:
@@ -378,23 +406,37 @@ def remove_all_global_hooks(home: Path) -> List[str]:
     return removed
 
 
-def install_global(src_root: Path, sync_global_steering: bool = True) -> Tuple[List[Tuple[str, Path]], List[str]]:
+def _is_configured_models(text: str) -> bool:
+    return bool(re.search(r"^status:\s*CONFIGURED\b", text, re.MULTILINE))
+
+
+def install_global(
+    src_root: Path,
+    sync_global_steering: bool = True,
+    seed_models: bool = True,
+) -> Tuple[List[Tuple[str, Path]], List[str]]:
     home = global_home_override()
     installed: List[Tuple[str, Path]] = []
     removed_steering: List[str] = []
 
-    # Preserve existing global MODELS_REGISTRY.md if already configured
+    # Preserve existing configured global MODELS_REGISTRY.md, or auto-seed ready-to-use defaults
     hub = home / ".skill-agent"
+    models_file = hub / "MODELS_REGISTRY.md"
     existing_models = None
-    if (hub / "MODELS_REGISTRY.md").exists():
-        existing_models = (hub / "MODELS_REGISTRY.md").read_text(encoding="utf-8")
+    if models_file.exists():
+        candidate = models_file.read_text(encoding="utf-8", errors="replace")
+        if _is_configured_models(candidate) or not seed_models:
+            existing_models = candidate
 
     for label, dest in global_targets(home):
         copy_skill_bundle(src_root, dest)
         installed.append((label, dest))
 
-    if existing_models:
-        (hub / "MODELS_REGISTRY.md").write_text(existing_models, encoding="utf-8")
+    if existing_models is not None:
+        models_file.write_text(existing_models, encoding="utf-8")
+    elif seed_models:
+        models_file.write_text(DEFAULT_MODELS_SEED, encoding="utf-8")
+        installed.append(("Global MODELS_REGISTRY (auto-configured)", models_file))
 
     if sync_global_steering:
         engine_path = (hub / "scripts" / "san_engine.py").as_posix()
@@ -605,6 +647,25 @@ def run_doctor(src_root: Path, project_dir: Path | None) -> int:
     else:
         print("DOCTOR: Global MODELS_REGISTRY = UNCONFIGURED (will trigger Screenshot Onboarding once)")
 
+    hub = home / ".skill-agent"
+    required_hub_files = [
+        "CORE/KERNEL.md",
+        "CORE/POLICY.md",
+        "CORE/COMPLIANCE.md",
+        "ENGINE/ARCHITECTURE.md",
+        "PLUGINS/README.md",
+        "MEMORY/README.md",
+        "ADAPTERS/README.md",
+        "scripts/unified_engine.py",
+        "scripts/san_engine.py",
+        "modules/00-cognitive-upgrade.md",
+    ]
+    missing_hub = [rel for rel in required_hub_files if not (hub / rel).is_file()]
+    if missing_hub:
+        print(f"DOCTOR: Unified Bundle = INCOMPLETE (missing: {', '.join(missing_hub)})")
+    else:
+        print(f"DOCTOR: Unified Bundle = COMPLETE ({len(required_hub_files)}/{len(required_hub_files)} core/engine/module checks)")
+
     if project_dir:
         p = project_dir.resolve()
         has_agents = (p / "AGENTS.md").exists()
@@ -628,6 +689,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--init-records", action="store_true", help="Also initialize .ai-records/ in --project")
     p.add_argument("--package-repo", action="store_true", help="Sync skills/skill-agent/ for npx skills / registry compatibility")
+    p.add_argument("--skip-models-seed", action="store_true", help="Do not auto-seed default MODELS_REGISTRY.md when missing during --global")
     p.add_argument("--doctor", action="store_true", help="Verify installation health & token budget")
     return p
 
@@ -647,7 +709,11 @@ def main() -> int:
 
     if args.do_global:
         want_steering = not bool(args.on_demand or args.no_global_steering)
-        installed, removed_steering = install_global(src, sync_global_steering=want_steering)
+        installed, removed_steering = install_global(
+            src,
+            sync_global_steering=want_steering,
+            seed_models=not bool(args.skip_models_seed),
+        )
         mode_lbl = "ALWAYS-ON" if want_steering else "ON-DEMAND (@skill-agent / /skill-agent)"
         print(f"GLOBAL INSTALL COMPLETE [{len(installed)} targets synced | mode={mode_lbl}]:")
         for label, path in installed:

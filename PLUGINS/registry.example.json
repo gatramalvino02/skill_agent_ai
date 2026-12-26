@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "integrations": [
+    {
+      "id": "github",
+      "kind": "connector",
+      "capabilities": [
+        "read_repository",
+        "create_issue",
+        "create_pull_request"
+      ],
+      "scopes": [
+        "repository"
+      ],
+      "write_requires_explicit_intent": true,
+      "availability": "host_managed"
+    },
+    {
+      "id": "email",
+      "kind": "connector",
+      "capabilities": [
+        "search_messages",
+        "draft_message",
+        "send_message"
+      ],
+      "scopes": [
+        "mailbox"
+      ],
+      "write_requires_explicit_approval": true,
+      "availability": "host_managed"
+    }
+  ]
+}

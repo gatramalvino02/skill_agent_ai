@@ -1,0 +1,12 @@
+{
+  "name": "Skill Agent \u2014 Unified Agent Operating System",
+  "description": "Policy-first, token-aware, evidence-based portable agent framework",
+  "source_archive": "skill_agent_ai-main.zip",
+  "preserved_legacy": true,
+  "generated_at": "2026-12-26",
+  "notes": [
+    "Original modules, scripts, templates, installer and tests retained.",
+    "Canonical policies live in CORE at repository root.",
+    "Compatibility skill copy includes kernel, core policy and adapter guidance."
+  ]
+}
